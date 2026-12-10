@@ -8,6 +8,20 @@ const createWindow = require('./windowManager');
 const setupTray = require('./trayManager');
 const { focusWindow } = require("./robotActions");
 const expressApp = require('./server'); // Assuming the file is named server.js
+const { CalrecService } = require('../services/calrecService');
+const { CueController } = require('../services/cueController');
+const calrecService = new CalrecService();
+const cueController = new CueController(appConfig, calrecService, focusWindow);
+const broadcast = (channel, data) => BrowserWindow.getAllWindows().forEach(window => {
+    if (!window.isDestroyed()) window.webContents.send(channel, data);
+});
+cueController.on('selection', selection => broadcast('cue-selection', selection));
+cueController.on('diagnostic', message => {
+    console.warn(message);
+    broadcast('cue-diagnostic', message);
+});
+calrecService.on('status', status => broadcast('calrec-status', status));
+calrecService.on('diagnostic', message => console.warn(message));
 
 const gotTheLock = app.requestSingleInstanceLock();
 
@@ -23,10 +37,27 @@ app.whenReady().then(async () => {
     await appConfig.setConfigFilePath(path.join(app.getPath('userData'), 'config.json'));
 
     const win = createWindow();
-    setupTray(win);
+    setupTray(win, () => cueController.play('tray'));
     serialService.connect(appConfig.getSerialPort());
+    await cueController.start();
     //getAvailableWindows();
     expressApp();
+});
+
+let shutdownComplete = false;
+let shuttingDown = false;
+app.on('before-quit', event => {
+    app.isQuitting = true;
+    if (shutdownComplete) return;
+    event.preventDefault();
+    if (shuttingDown) return;
+    shuttingDown = true;
+    cueController.stopping = true;
+    calrecService.shutdown().catch(error => console.warn(error.message)).finally(() => {
+        serialService.closeConnection();
+        shutdownComplete = true;
+        app.quit();
+    });
 });
 
 app.on("window-all-closed", () => {
@@ -54,7 +85,7 @@ serialService.on('data', (data) => {
     
     if (data === "tick") {
         console.log("tick");
-        focusWindow();
+        cueController.play('usb');
     } else if(data === "ack"){
         console.log(`Received ack from GPIO Box`);
     } else {
@@ -79,23 +110,22 @@ ipcMain.handle('appClose', async (event) => {
     return;
 });
 
-ipcMain.handle('getConfig', async (event) => { return appConfig.getConfig() });
+ipcMain.handle('getConfig', async () => ({ ...appConfig.getConfig(), appVersion: app.getVersion() }));
+ipcMain.handle('getCalrecStatus', async () => calrecService.getStatus());
 
 ipcMain.handle('getCueByNumber', async (event, number) => { return appConfig.getCueByNumber(number); });
 
-ipcMain.handle('modifyCue', async (event, cue, number) => { return appConfig.modifyCue(cue, number) });
+ipcMain.handle('modifyCue', async (event, cue, number) => cueController.updateCue(cue, number));
 
-ipcMain.handle('setCueToActive', async (event, number) => { return appConfig.setCueToActive(number) });
+ipcMain.handle('setCueToActive', async (event, number) => cueController.select(number));
 
 ipcMain.handle('setConfig', async (event, config) => { 
     
-    if(config.serialPort !== appConfig.getSerialPort()){
-        console.log(`switching from ${appConfig.getSerialPort()} to ${config.serialPort}`);
-        await appConfig.setConfig(config);
+    const previousPort = appConfig.getSerialPort();
+    await cueController.updateConfig(config);
+    if (appConfig.getSerialPort() !== previousPort) {
         serialService.closeConnection();
-        serialService.connect(config.serialPort);
-    } else {
-        await appConfig.setConfig(config);
+        serialService.connect(appConfig.getSerialPort());
     }
     return;
 });

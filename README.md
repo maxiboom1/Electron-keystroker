@@ -51,6 +51,17 @@ async modifyCue(cue, number)
 
 ## Change-log:
 
+### 2.0.0
+
+- Added Calrec Ember+ cue selection, one-shot Play GPO triggers and selected-cue GPI feedback.
+- Added per-cue Cue GPO / Feedback GPI mappings (1–20), communication settings and live status.
+- Added reconnect baselines, confirmed feedback handoffs, bounded exit cleanup and mapping validation.
+- Preserved existing cues, appearance settings and USB operation; existing installations start with Calrec disabled.
+- Obtained the About version from Electron and corrected the Windows startup executable path.
+- Kept all nine cues visible at the default window size and added a compact cue editor.
+
+See [Calrec setup and remote acceptance checklist](docs/Calrec-2.0.0-Setup.md).
+
 ### 1.2.0
 
 - Release build renamed to Keystroker 1.2.0.
@@ -135,6 +146,21 @@ const appConfig = await ipcRenderer.invoke('getAppConfig');
 ```
 
 ## Notes
+
+Calrec tests use a local simulated provider and captured hardware packets. They do not send keystrokes or connect to the production mixer:
+
+```
+npm test
+npm run test:ui
+```
+
+After building the Windows package, run `node scripts/run-packaged-smoke.cjs` to check the packaged protocol, feedback and native dependencies against the local simulator. UI captures and verification reports are written under `out/v2-smoke/`.
+
+The Electron UI check also verifies that the native shortcut modules load. Close any running development instance before rebuilding native modules. If the bindings have already passed that check, packaging can reuse them:
+
+```
+node node_modules/electron-builder/cli.js --win --config.npmRebuild=false
+```
 
 - After running `npm i`, rebuild RobotJS for the Electron runtime:
 

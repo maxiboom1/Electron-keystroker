@@ -1,8 +1,7 @@
 const { app, Tray, Menu } = require('electron');
 const path = require('path');
-const { focusWindow } = require('./robotActions'); // Adjust the path as needed
 
-function setupTray(win) {
+function setupTray(win, play) {
   
   const iconPath = path.join(__dirname, '..', 'assets', 'tray-logo.png');
 
@@ -14,7 +13,7 @@ function setupTray(win) {
     {
       label: 'Simulate',
       click: () => {
-          focusWindow();  // Utilizes focusWindow from robotActions.js
+          play();
       }
   },
     { label: 'Exit', click: () => { 

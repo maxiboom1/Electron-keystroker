@@ -1,141 +1,150 @@
+'use strict';
+
 const fs = require('fs');
+const { isIPv4 } = require('net');
+const CALREC_DEFAULTS = { enabled: false, host: '10.10.10.15', port: 62001, playGpo: null };
+const DISPLAY_DEFAULTS = { cueLabelFontSize: 'small', shortcutLabelFontSize: 'small',
+    selectedCueBackground: '#f59e0b', buttonFontFamily: 'serif', buttonFontWeight: '400' };
 
-class AppConfig {
-    
-    constructor() {
-        this.configFilePath = "";
-        this._serialPort = "COM3"; // Use a private variable
-        this.allowGlobals = false;
-        this.cueLabelFontSize = "small";
-        this.shortcutLabelFontSize = "small";
-        this.selectedCueBackground = "#f59e0b";
-        this.buttonFontFamily = "serif";
-        this.buttonFontWeight = "400";
-        this.cues = this._initializeCues(); // Initialize cues
-    }
+function mapping(value, label) {
+    if (value === null || value === undefined || value === '') return null;
+    const number = Number(value);
+    if (!Number.isInteger(number) || number < 1 || number > 20) throw new Error(`${label} must be None or 1–20.`);
+    return number;
+}
 
-    // *********************************  Initialization  ********************************* //
-    _createCueModel() {
-        return {
-            active: false,
-            app: "Some app",
-            name:"My custom name",
-            keyTap: {
-                key: "A",
-                modifiers: ["alt","control"]
-            }
-        };
-    }
-
-    _initializeCues() {
-        const cues = {};
-        for (let i = 1; i <= 9; i++) { cues[`cue${i}`] = this._createCueModel() }
-        return cues;
-    }
-
-    // *********************************  Cues  ********************************* //
-    
-    // Provides {cues,serialPort} on app start.
-    getConfig(){
-        return {
-            cues: this.cues,
-            serialPort: this._serialPort,
-            allowGlobals:this.allowGlobals,
-            cueLabelFontSize: this.cueLabelFontSize,
-            shortcutLabelFontSize: this.shortcutLabelFontSize,
-            selectedCueBackground: this.selectedCueBackground,
-            buttonFontFamily: this.buttonFontFamily,
-            buttonFontWeight: this.buttonFontWeight
+function validateMappings(cues, calrec) {
+    const gpos = new Set();
+    const gpis = new Set();
+    for (const cue of Object.values(cues)) {
+        if (cue.calrecGpo !== null) {
+            if (gpos.has(cue.calrecGpo)) throw new Error(`GPO ${cue.calrecGpo} is already assigned to another cue.`);
+            if (cue.calrecGpo === calrec.playGpo) throw new Error(`GPO ${cue.calrecGpo} is reserved for Play.`);
+            gpos.add(cue.calrecGpo);
         }
-    }
-    
-    // Return cues.cue${number} for frontpage - when user enter config of cue.
-    getCueByNumber(number) {
-        return this.cues[`cue${number}`];
-    }
-    
-    // Get active cue 
-    getActiveCue() {
-        // Return the first active cue found
-        return Object.values(this.cues).find(cue => cue.active) || null;
-    }
-
-    // Sets cues.cue${number}.active - triggered by user cue select
-    async setCueToActive(number) {  
-        // Set all cues to inactive
-        for (let i = 1; i <= 9; i++) { this.cues[`cue${i}`].active = false }
-        
-        // Set the specified cue
-        this.cues[`cue${number}`].active = true;
-        
-        await this.saveToFile();
-    }
-
-    // Modify cue. expected cue incoming without "active" prop. Triggered when user saves edited cue.
-    async modifyCue(cue, number){
-        this.cues[`cue${number}`] = Object.assign(this.cues[`cue${number}`], cue);
-        await this.saveToFile();
-    }
-
-    // *********************************  Serial Port  ********************************* //
-
-    // Method to get the serial port
-    getSerialPort() {
-        return this._serialPort;
-    }
-    
-    // Method to set the serial port
-    async setConfig(config) {
-        this._serialPort = config.serialPort;
-        this.allowGlobals = config.allowGlobals;
-        this.cueLabelFontSize = config.cueLabelFontSize || "small";
-        this.shortcutLabelFontSize = config.shortcutLabelFontSize || "small";
-        this.selectedCueBackground = config.selectedCueBackground || "#f59e0b";
-        this.buttonFontFamily = config.buttonFontFamily || "serif";
-        this.buttonFontWeight = config.buttonFontWeight || "400";
-        await this.saveToFile();
-    }
-
-    // *********************************  Config caching  ********************************* //
-
-    async setConfigFilePath(path) {
-        this.configFilePath = path;
-        await this.loadFromFile();
-    }
-
-    async loadFromFile() {
-        if (fs.existsSync(this.configFilePath)) {
-            try {
-                const data = fs.readFileSync(this.configFilePath, 'utf-8');
-                const config = JSON.parse(data);
-                Object.assign(this, config);
-                this._applyConfigDefaults();
-            } catch (error) {
-                console.error('Failed to parse config file:', error.message);
-            }
-        } else {
-            console.log('Config file does not exist, loading defaults.');
-        }
-    }
-
-    _applyConfigDefaults() {
-        this.cueLabelFontSize = this.cueLabelFontSize || "small";
-        this.shortcutLabelFontSize = this.shortcutLabelFontSize || "small";
-        this.selectedCueBackground = this.selectedCueBackground || "#f59e0b";
-        this.buttonFontFamily = this.buttonFontFamily || "serif";
-        this.buttonFontWeight = this.buttonFontWeight || "400";
-    }
-
-    async saveToFile() {
-        try {
-            const data = JSON.stringify(this, null, 2);
-            fs.writeFileSync(this.configFilePath, data, 'utf-8');
-        } catch (error) {
-            console.error('Failed to save config file:', error.message);
+        if (cue.feedbackGpi !== null) {
+            if (gpis.has(cue.feedbackGpi)) throw new Error(`Feedback GPI ${cue.feedbackGpi} is already assigned to another cue.`);
+            gpis.add(cue.feedbackGpi);
         }
     }
 }
 
-const appConfig = new AppConfig();
+class AppConfig {
+    constructor() {
+        this.configFilePath = '';
+        this._serialPort = 'COM3';
+        this.allowGlobals = false;
+        Object.assign(this, DISPLAY_DEFAULTS);
+        this.calrec = { ...CALREC_DEFAULTS };
+        this.cues = Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`cue${i + 1}`, this._createCueModel()]));
+    }
 
-module.exports = appConfig;
+    _createCueModel() {
+        return { active: false, app: 'Some app', name: 'My custom name', calrecGpo: null, feedbackGpi: null,
+            keyTap: { key: 'A', modifiers: ['alt', 'control'] } };
+    }
+
+    getConfig() {
+        return { cues: this.cues, serialPort: this._serialPort, allowGlobals: this.allowGlobals,
+            ...Object.fromEntries(Object.keys(DISPLAY_DEFAULTS).map(key => [key, this[key]])), calrec: this.calrec };
+    }
+
+    getCueByNumber(number) {
+        if (!Number.isInteger(Number(number)) || Number(number) < 1 || Number(number) > 9) throw new Error('Cue must be 1–9.');
+        return this.cues[`cue${Number(number)}`];
+    }
+
+    getActiveCue() { return Object.values(this.cues).find(cue => cue.active) || null; }
+
+    setCueToActive(number) {
+        const selected = this.getCueByNumber(number);
+        if (selected.active) return false;
+        const previous = this.cues;
+        this.cues = Object.fromEntries(Object.entries(previous).map(([key, cue]) => [key, { ...cue, active: key === `cue${Number(number)}` }]));
+        try { this.saveToFile(); } catch (error) { this.cues = previous; throw error; }
+        return true;
+    }
+
+    modifyCue(cue, number) {
+        const previous = this.cues;
+        const old = this.getCueByNumber(number);
+        const edited = { ...old, name: String(cue.name || '').trim(), app: String(cue.app || '').trim(),
+            keyTap: { key: String(cue.keyTap?.key || '').trim(), modifiers: [...(cue.keyTap?.modifiers || [])] },
+            calrecGpo: mapping(cue.calrecGpo === undefined ? old.calrecGpo : cue.calrecGpo, 'Cue GPO'),
+            feedbackGpi: mapping(cue.feedbackGpi === undefined ? old.feedbackGpi : cue.feedbackGpi, 'Feedback GPI') };
+        if (!edited.name || !edited.keyTap.key) throw new Error('Cue label and key are required.');
+        if (!this.allowGlobals && !edited.app) throw new Error('Enter an application name or enable global keystrokes.');
+        if (edited.keyTap.modifiers.length > 2 || edited.keyTap.modifiers.some(m => !['', 'alt', 'command', 'control', 'shift'].includes(m))) {
+            throw new Error('Choose up to two supported modifiers.');
+        }
+        const next = { ...previous, [`cue${Number(number)}`]: edited };
+        validateMappings(next, this.calrec);
+        this.cues = next;
+        try { this.saveToFile(); } catch (error) { this.cues = previous; throw error; }
+    }
+
+    getSerialPort() { return this._serialPort; }
+
+    setConfig(config) {
+        const calrec = { ...this.calrec, ...(config.calrec || {}) };
+        calrec.enabled = calrec.enabled === true;
+        calrec.host = String(calrec.host).trim();
+        calrec.port = Number(calrec.port);
+        calrec.playGpo = mapping(calrec.playGpo, 'Play GPO');
+        if (!isIPv4(calrec.host)) throw new Error('Enter a valid Calrec IPv4 address.');
+        if (!Number.isInteger(calrec.port) || calrec.port < 1 || calrec.port > 65535) throw new Error('Calrec port must be 1–65535.');
+        validateMappings(this.cues, calrec);
+        const previous = this.getConfig();
+        const apply = values => {
+            this._serialPort = values.serialPort;
+            this.allowGlobals = values.allowGlobals === true;
+            for (const key of Object.keys(DISPLAY_DEFAULTS)) this[key] = values[key] || DISPLAY_DEFAULTS[key];
+            this.calrec = values.calrec;
+        };
+        apply({ ...previous, ...config, calrec });
+        try { this.saveToFile(); } catch (error) { apply(previous); throw error; }
+    }
+
+    setConfigFilePath(filePath) { this.configFilePath = filePath; this.loadFromFile(); }
+
+    loadFromFile() {
+        if (!fs.existsSync(this.configFilePath)) return;
+        try {
+            const saved = JSON.parse(fs.readFileSync(this.configFilePath, 'utf8'));
+            this._serialPort = saved.serialPort || saved._serialPort || this._serialPort;
+            this.allowGlobals = saved.allowGlobals === true;
+            for (const key of Object.keys(DISPLAY_DEFAULTS)) this[key] = saved[key] || DISPLAY_DEFAULTS[key];
+            let activeFound = false;
+            for (let i = 1; i <= 9; i++) {
+                const cue = saved.cues?.[`cue${i}`];
+                if (!cue) continue;
+                this.cues[`cue${i}`] = { ...this._createCueModel(), ...cue,
+                    active: cue.active === true && !activeFound,
+                    calrecGpo: mapping(cue.calrecGpo, 'Cue GPO'), feedbackGpi: mapping(cue.feedbackGpi, 'Feedback GPI') };
+                activeFound ||= this.cues[`cue${i}`].active;
+            }
+            const candidate = { ...CALREC_DEFAULTS, ...(saved.calrec || {}) };
+            candidate.playGpo = mapping(candidate.playGpo, 'Play GPO');
+            candidate.port = Number(candidate.port);
+            candidate.enabled = candidate.enabled === true;
+            if (!isIPv4(candidate.host) || !Number.isInteger(candidate.port) || candidate.port < 1 || candidate.port > 65535) {
+                throw new Error('Invalid saved Calrec endpoint.');
+            }
+            validateMappings(this.cues, candidate);
+            this.calrec = candidate;
+        } catch (error) {
+            this.calrec = { ...CALREC_DEFAULTS };
+            console.error('Could not fully load configuration; Calrec remains disabled:', error.message);
+        }
+    }
+
+    saveToFile() {
+        if (!this.configFilePath) return;
+        const temporary = `${this.configFilePath}.tmp`;
+        fs.writeFileSync(temporary, JSON.stringify(this.getConfig(), null, 2), 'utf8');
+        fs.renameSync(temporary, this.configFilePath);
+    }
+}
+
+module.exports = new AppConfig();
+Object.defineProperty(module.exports, 'AppConfig', { value: AppConfig });

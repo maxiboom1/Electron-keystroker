@@ -360,3 +360,31 @@ footer {
     font-size: 14px;
     line-height: 1.45;
 }
+
+.communication-indicators { display: flex; flex-wrap: wrap; gap: 4px 12px; min-width: 0; }
+#calrec-led { font-size: 12px; }
+#calrec-led[data-state="connected"], .calrec-status[data-state="connected"] { color: #8dd49b; }
+#calrec-led[data-state="pending"], .calrec-status[data-state="pending"] { color: #f5cd7c; }
+#calrec-led[data-state="warning"], .calrec-status[data-state="warning"] { color: #ff9f9f; }
+.calrec-settings-section { margin-top: 20px; padding-top: 16px; border-top: 1px solid #484a4e; }
+.settings-section-title { color: #d9d9d9; font-size: 18px; margin-bottom: 14px; }
+.calrec-fields { display: grid; grid-template-columns: minmax(0, 2fr) minmax(100px, 1fr); gap: 12px; }
+.calrec-status { color: #c9c9c9; font-size: 13px; overflow-wrap: anywhere; }
+#app-config-div .tab-content { max-height: calc(100vh - 190px); overflow-y: auto; padding-right: 8px; }
+#app-config-div .main-content { min-height: 0; }
+#app-config-div .tab-content::-webkit-scrollbar { width: 6px; }
+
+/* Keep the nine-cue palette and editor usable at the default window size. */
+#app-main-div { max-width: 100%; padding: 0 24px 42px; }
+.button-palette > div { flex: 0 0 33.333333%; max-width: 33.333333%; }
+#cue-config-container { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 14px; margin-left: 0; margin-right: 0; }
+#cue-config-container.hidden { display: none; }
+#cue-config-container > div { width: auto; margin-top: 0; padding: 0; }
+#cue-config-container > .col-md-3, #cue-config-container > .col-md-6 { grid-column: span 6; }
+#cue-config-container > .col-md-2 { grid-column: span 4; }
+#cue-config-container > h4, #cue-config-container > p, #cue-config-container > button { grid-column: 1 / -1; margin-top: 0; }
+#cue-config-container > p { margin-bottom: 0; padding: 0; }
+@media (max-width: 520px) {
+    .button-palette > div { flex-basis: 50%; max-width: 50%; }
+    #cue-config-container > .col-md-2 { grid-column: span 12; }
+}

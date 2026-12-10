@@ -1,5 +1,5 @@
 !macro customInstall
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "SerialKeystroker" "$INSTDIR\Serial Keystroker.exe"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "SerialKeystroker" '$\"$INSTDIR\Keystroker.exe$\"'
 !macroend
 
 !macro customUnInstall

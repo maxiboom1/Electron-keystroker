@@ -72,7 +72,16 @@
                 </select>
             </div> 
 
-            <button class="btn btn-secondary" id="set-cue-config">Save config</button> 
+            <div class="col-md-6">
+                <label class="form-label app-font-color" for="cue-calrec-gpo">Cue GPO</label>
+                <select class="form-select custom-input calrec-mapping" id="cue-calrec-gpo" aria-describedby="cue-calrec-help"></select>
+            </div>
+            <div class="col-md-6">
+                <label class="form-label app-font-color" for="cue-feedback-gpi">Feedback GPI</label>
+                <select class="form-select custom-input calrec-mapping" id="cue-feedback-gpi" aria-describedby="cue-calrec-help"></select>
+            </div>
+            <p class="settings-help-text" id="cue-calrec-help">Cue GPO selects this cue. Feedback GPI stays ON while it is selected. Assign each signal to one cue.</p>
+            <button class="btn btn-secondary" id="set-cue-config">Save config</button>
 
         </div>
 
@@ -112,7 +121,10 @@
     <!-- Bottom app footer - including GPIO status and logo -->
     <footer class="bg-body-tertiary text-center text-lg-start footer">
         <div class="d-flex justify-content-between align-items-center p-0.8" id="footer-container">
-            <span id="gpio-led">GPIO BOX: 🔴</span>
+            <div class="communication-indicators">
+                <span id="gpio-led">GPIO BOX: 🔴</span>
+                <span id="calrec-led" data-state="disabled" role="status">CALREC: Disabled</span>
+            </div>
             
             <div class="logo-container">
                 <span>Developed by</span>
@@ -269,6 +281,29 @@
                                       </select>
                                 </div>
 
+                                <div class="calrec-settings-section">
+                                    <h3 class="settings-section-title">Calrec Ember+</h3>
+                                    <div class="mb-3 form-check">
+                                        <input type="checkbox" class="form-check-input custom-input" id="calrec-enabled">
+                                        <label class="form-check-label app-font-color" for="calrec-enabled">Enable Calrec</label>
+                                    </div>
+                                    <div class="calrec-fields">
+                                        <div class="mb-3">
+                                            <label class="form-label app-font-color" for="calrec-host">IP address</label>
+                                            <input type="text" class="form-control custom-input" id="calrec-host" placeholder="10.10.10.15" autocomplete="off">
+                                        </div>
+                                        <div class="mb-3">
+                                            <label class="form-label app-font-color" for="calrec-port">TCP port</label>
+                                            <input type="number" class="form-control custom-input" id="calrec-port" min="1" max="65535" value="62001">
+                                        </div>
+                                    </div>
+                                    <div class="mb-3">
+                                        <label class="form-label app-font-color" for="calrec-play-gpo">Play GPO</label>
+                                        <select class="form-select custom-input calrec-mapping" id="calrec-play-gpo"></select>
+                                    </div>
+                                    <p class="settings-help-text">Play fires the selected cue once when its GPO turns ON. Map each cue's Feedback GPI to a Calrec tally for its surface indication.</p>
+                                    <p class="calrec-status" id="calrec-status" role="status" data-state="disabled">Disabled</p>
+                                </div>
                                 <div class="driver-download-section">
                                     <label class="form-label app-font-color">GPIO Box Controller Driver</label>
                                     <p class="settings-help-text">

@@ -1,10 +1,12 @@
 {
   "name": "serial-keystroker",
-  "version": "1.2.0",
+  "version": "2.0.0",
   "description": "keystroker",
   "main": "src/main/main.js",
   "productName": "Keystroker",
   "scripts": {
+    "test": "node --test test/*.test.js",
+    "test:ui": "node scripts/run-ui-smoke.cjs",
     "start": "electron .",
     "postinstall": "electron-builder install-app-deps",
     "rebuild:robotjs": "electron-rebuild -f -w robotjs",
@@ -54,6 +56,7 @@
     "node-gyp": "^10.3.1"
   },
   "dependencies": {
+    "emberplus-connection": "0.3.2-0",
     "@serialport/parser-readline": "^12.0.0",
     "express": "^4.19.2",
     "node-window-manager": "^2.2.4",

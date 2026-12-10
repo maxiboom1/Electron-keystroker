@@ -3,10 +3,11 @@ const { windowManager } = require("node-window-manager");
 const appConfig = require("../services/appConfig.js");
 
 // Function to focus a window by its title
-function focusWindow() {
-    const cue = appConfig.getActiveCue();
+function focusWindow(cue = appConfig.getActiveCue()) {
+    if (!cue || !cue.keyTap?.key) throw new Error('Select a configured cue first.');
 
     if (cue.app.length < 1) {
+        if (!appConfig.allowGlobals) throw new Error('Global keystrokes are disabled.');
         sendKeystroke(cue.keyTap);
         return;
     }
@@ -17,7 +18,7 @@ function focusWindow() {
         targetWindow.bringToTop();
         sendKeystroke(cue.keyTap);
         //targetWindow.minimize(); 
-    }
+    } else throw new Error(`Application window not found: ${cue.app}`);
 
     return;
 }

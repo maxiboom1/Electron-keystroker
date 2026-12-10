@@ -53,6 +53,12 @@ async function fetchAppConfig(renderOnlyConfig = false) {
 
     document.getElementById('serial-port').value = config.serialPort;
     document.getElementById('allow-globals').checked = config.allowGlobals;
+    const calrec = config.calrec || {};
+    document.getElementById('calrec-enabled').checked = calrec.enabled === true;
+    document.getElementById('calrec-host').value = calrec.host || '10.10.10.15';
+    document.getElementById('calrec-port').value = calrec.port || 62001;
+    document.getElementById('calrec-play-gpo').value = calrec.playGpo ?? '';
+    if (config.appVersion) document.getElementById('app-version').textContent = 'I/O Systems Keystroker ' + config.appVersion;
     renderDisplaySettings(displaySettings);
     applyDisplaySettings(displaySettings);
     
@@ -197,6 +203,8 @@ async function showCueConfig(cueNumber) {
 
         // Set the key to send
         document.getElementById('key').value = selectedCue.keyTap.key || '';
+        document.getElementById('cue-calrec-gpo').value = selectedCue.calrecGpo ?? '';
+        document.getElementById('cue-feedback-gpi').value = selectedCue.feedbackGpi ?? '';
 
         // Set the modifiers
         const mod1Select = document.getElementById('mod1');
@@ -254,6 +262,8 @@ async function saveCueConfig() {
     const cue = {
         app,
         name,
+        calrecGpo: document.getElementById('cue-calrec-gpo').value ? Number(document.getElementById('cue-calrec-gpo').value) : null,
+        feedbackGpi: document.getElementById('cue-feedback-gpi').value ? Number(document.getElementById('cue-feedback-gpi').value) : null,
         keyTap: {
             key,
             modifiers: [mod1,mod2]
@@ -263,8 +273,9 @@ async function saveCueConfig() {
         await ipcRenderer.invoke('modifyCue',cue,cueNumber);
         showNotification(`Config for ${name} updated `);
     } catch (error) {
-        showNotification(`Failed updating ${name} :(`, true);
+        showNotification(error.message || `Failed updating ${name}`, true);
         console.error(error);
+        return;
     }
 
     await fetchAppConfig();
@@ -277,12 +288,12 @@ async function saveCueConfig() {
 
 async function setActiveCue(number) {
     try {
-        await ipcRenderer.invoke('setCueToActive', number);
+        const selection = await ipcRenderer.invoke('setCueToActive', number);
+        if (selection?.cues) renderCues(selection.cues);
     } catch (error) {
         showNotification(`Failed to set cue`, true);
     }
 
-    fetchAppConfig();
 }
 
 // **************************** Application settings page **************************** //
@@ -307,7 +318,13 @@ async function setAppConfig(){
         shortcutLabelFontSize: document.getElementById('shortcut-label-font-size').value,
         selectedCueBackground: document.getElementById('selected-cue-background').value,
         buttonFontFamily: document.getElementById('button-font-family').value,
-        buttonFontWeight: document.getElementById('button-font-weight').value
+        buttonFontWeight: document.getElementById('button-font-weight').value,
+        calrec: {
+            enabled: document.getElementById('calrec-enabled').checked,
+            host: document.getElementById('calrec-host').value.trim(),
+            port: Number(document.getElementById('calrec-port').value),
+            playGpo: document.getElementById('calrec-play-gpo').value ? Number(document.getElementById('calrec-play-gpo').value) : null
+        }
     }
     const displaySettings = normalizeDisplaySettings(config);
 
@@ -318,7 +335,7 @@ async function setAppConfig(){
         showNotification(`Application settings updated`);
         closeAppConfig();
     } catch (error) {
-        showNotification(`Failed to update app settings`, true);
+        showNotification(error.message || 'Failed to update app settings', true);
     }
 
 }
@@ -345,6 +362,28 @@ document.querySelectorAll('.appearance-control').forEach(control => {
 });
 document.getElementById('download-controller-driver').addEventListener('click', downloadControllerDriver);
 
+document.querySelectorAll('.calrec-mapping').forEach(select => {
+    select.add(new Option('None', ''));
+    for (let i = 1; i <= 20; i++) select.add(new Option(String(i), String(i)));
+});
+
+function renderCalrecStatus(status) {
+    const labels = { disabled: 'Disabled', connecting: 'Connecting', synchronizing: 'Reading states',
+        connected: 'Connected', reconnecting: 'Reconnecting' };
+    let text = labels[status.connection] || status.connection;
+    let state = status.connection === 'connected' ? 'connected' : status.connection === 'disabled' ? 'disabled' : 'pending';
+    if (status.connection === 'connected' && status.feedback === 'warning') { text += ' · Feedback warning'; state = 'warning'; }
+    else if (status.connection === 'connected' && status.feedback === 'pending') { text += ' · Feedback pending'; state = 'pending'; }
+    else if (status.connection === 'connected' && status.feedback === 'synced') text += ' · Feedback synced';
+    const footer = document.getElementById('calrec-led');
+    footer.textContent = 'CALREC: ' + text;
+    footer.dataset.state = state;
+    footer.title = status.message || text;
+    const detail = document.getElementById('calrec-status');
+    detail.textContent = `${text}${status.connection !== 'disabled' ? ` — ${status.host}:${status.port}` : ''}${status.message ? `. ${status.message}` : ''}`;
+    detail.dataset.state = state;
+}
+
 
 module.exports = { 
     fetchAppConfig, 
@@ -354,5 +393,7 @@ module.exports = {
     showAppConfig,
     closeAppConfig,
     setAppConfig,
-    downloadControllerDriver
+    downloadControllerDriver,
+    renderCues,
+    renderCalrecStatus
 };

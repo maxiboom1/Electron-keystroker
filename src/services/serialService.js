@@ -10,31 +10,37 @@ class SerialService extends EventEmitter {
         this.parser = null;
         this.lastPath = null;
         this.reconnectInterval = null;
+        this.shouldReconnect = false;
     }
 
     connect(path) {
+        this.shouldReconnect = true;
         this.lastPath = path;  // Store the path for potential reconnection
         if (!this.port) {
             try {
                 
                 this.port = new SerialPort({ path: path, baudRate: 9600 });
+                const port = this.port;
                 
                 this.port.on('open', () => {
+                    if (this.port !== port) return;
                     console.log(`Serial port ${path} opened.`);
                     this.isConnected = true;
                     this.emit('port-opened');
-                    setTimeout(()=>this.sendHeartBeat(),2000);
+                    setTimeout(() => { if (this.port === port) this.sendHeartBeat(); }, 2000);
                     clearInterval(this.reconnectInterval);
                     this.reconnectInterval = null;
                 });
 
                 this.port.on('error', (err) => {
+                    if (this.port !== port) return;
                     console.error('Serial connection error:', err.message);
                     this.emit('error', err);
                     this.attemptReconnect();
                 });
 
                 this.port.on('close', () => {
+                    if (this.port !== port) return;
                     console.log('Serial port closed.');
                     this.isConnected = false;
                     this.emit('disconnected');
@@ -44,6 +50,7 @@ class SerialService extends EventEmitter {
                 this.parser = this.port.pipe(new ReadlineParser());
                   
                 this.parser.on('data', (data) => {
+                    if (this.port !== port) return;
                     let cleanedData = data.trim();
                     this.emit('data', cleanedData);
                     if (cleanedData === "ack") {
@@ -61,7 +68,7 @@ class SerialService extends EventEmitter {
     }
 
     attemptReconnect() {
-        if (this.reconnectInterval) return;  // Prevent multiple intervals
+        if (!this.shouldReconnect || this.reconnectInterval) return;
         this.reconnectInterval = setInterval(() => {
             console.log('Attempting to reconnect...');
             if (!this.isConnected && this.lastPath) {
@@ -72,6 +79,7 @@ class SerialService extends EventEmitter {
     }
 
     closeConnection() {
+        this.shouldReconnect = false;
         if (this.reconnectInterval) {
             clearInterval(this.reconnectInterval);
             this.reconnectInterval = null;
