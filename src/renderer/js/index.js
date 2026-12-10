@@ -1,5 +1,5 @@
 const { ipcRenderer } = require('electron');
-const { fetchAppConfig, saveCueConfig, showCueConfig, setActiveCue, closeAppConfig, setAppConfig, renderCues, renderCalrecStatus } = require('./js/config.js');
+const { fetchAppConfig, saveCueConfig, showCueConfig, setActiveCue, closeAppConfig, setAppConfig, renderCues, renderCalrecStatus, renderCommunicationStatus } = require('./js/config.js');
 require(`./js/menu.js`); // Connect menu.js file
 
 // *************************** Event Listeners ******************************** //
@@ -20,18 +20,8 @@ buttons.forEach(button => {
         showCueConfig(cueData);
 });});
 // Async com-status updates from main.js
-ipcRenderer.on('update-led', (event, color) => {
-    
-    const led = document.getElementById('gpio-led');
-
-    if(color === 'green') {
-        led.textContent = 'GPIO BOX: 🟢'; 
-    } else if(color === 'yellow') {
-        led.textContent = 'GPIO BOX: 🟡'; 
-    } else {
-        led.textContent = 'GPIO BOX: 🔴';
-    } 
-});
+ipcRenderer.on('communication-status', (_event, status) => renderCommunicationStatus(status));
+ipcRenderer.invoke('getCommunicationStatus').then(renderCommunicationStatus).catch(console.error);
 
 // Live cue/status updates must not reload configuration forms being edited.
 ipcRenderer.on('cue-selection', (_event, selection) => renderCues(selection.cues));

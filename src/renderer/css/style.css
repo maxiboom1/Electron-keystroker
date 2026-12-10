@@ -6,6 +6,10 @@
     --selected-cue-background: #f59e0b;
     --button-font-family: serif;
     --button-font-weight: 400;
+    --signal-font-size: 14px;
+    --signal-background: #565656;
+    --signal-text: #ffffff;
+    --signal-inset: 12px;
 }
 
 body{
@@ -361,11 +365,16 @@ footer {
     line-height: 1.45;
 }
 
-.communication-indicators { display: flex; flex-wrap: wrap; gap: 4px 12px; min-width: 0; }
-#calrec-led { font-size: 12px; }
-#calrec-led[data-state="connected"], .calrec-status[data-state="connected"] { color: #8dd49b; }
-#calrec-led[data-state="pending"], .calrec-status[data-state="pending"] { color: #f5cd7c; }
-#calrec-led[data-state="warning"], .calrec-status[data-state="warning"] { color: #ff9f9f; }
+.communication-indicators { display: flex; min-width: 0; }
+#communication-led { display: inline-flex; align-items: center; gap: 8px; }
+#communication-label { margin: 0; }
+.connection-dot { display: inline-block; margin: 0; width: 12px; height: 12px; flex-shrink: 0; border-radius: 50%; }
+.connection-dot[data-color="red"] { background: #ff4545; }
+.connection-dot[data-color="yellow"] { background: #f5cc4b; }
+.connection-dot[data-color="green"] { background: #43b75c; }
+.calrec-status[data-state="connected"] { color: #8dd49b; }
+.calrec-status[data-state="pending"] { color: #f5cd7c; }
+.calrec-status[data-state="warning"] { color: #ff9f9f; }
 .calrec-settings-section { margin-top: 20px; padding-top: 16px; border-top: 1px solid #484a4e; }
 .settings-section-title { color: #d9d9d9; font-size: 18px; margin-bottom: 14px; }
 .calrec-fields { display: grid; grid-template-columns: minmax(0, 2fr) minmax(100px, 1fr); gap: 12px; }
@@ -377,14 +386,34 @@ footer {
 /* Keep the nine-cue palette and editor usable at the default window size. */
 #app-main-div { max-width: 100%; padding: 0 24px 42px; }
 .button-palette > div { flex: 0 0 33.333333%; max-width: 33.333333%; }
-#cue-config-container { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 14px; margin-left: 0; margin-right: 0; }
+#cue-config-container { display: grid; grid-template-columns: minmax(0,26fr) minmax(0,26fr) minmax(0,24fr) minmax(0,12fr) minmax(0,12fr); gap: 12px; padding: 16px 20px; margin-left: 0; margin-right: 0; }
 #cue-config-container.hidden { display: none; }
 #cue-config-container > div { width: auto; margin-top: 0; padding: 0; }
-#cue-config-container > .col-md-3, #cue-config-container > .col-md-6 { grid-column: span 6; }
-#cue-config-container > .col-md-2 { grid-column: span 4; }
+#cue-config-container.no-application { grid-template-columns: minmax(0,3fr) minmax(0,3fr) minmax(0,1.5fr) minmax(0,1.5fr); }
+#cue-config-container.usb-mode { grid-template-columns: minmax(0,1fr) minmax(0,1fr) minmax(0,1fr); }
+#cue-config-container.usb-mode.no-application { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
 #cue-config-container > h4, #cue-config-container > p, #cue-config-container > button { grid-column: 1 / -1; margin-top: 0; }
 #cue-config-container > p { margin-bottom: 0; padding: 0; }
 @media (max-width: 520px) {
     .button-palette > div { flex-basis: 50%; max-width: 50%; }
-    #cue-config-container > .col-md-2 { grid-column: span 12; }
+}
+[hidden] { display: none !important; }
+html[data-mode="usb"] .mixer-only { display: none !important; }
+.cue-signals { position: absolute; left: var(--signal-inset); right: var(--signal-inset); bottom: var(--signal-inset); display: flex; justify-content: space-between; gap: 6px; }
+.cue-signal { margin: 0; padding: 2px 4px; border-radius: 1px; font-family: var(--button-font-family); font-weight: var(--button-font-weight); font-size: var(--signal-font-size); line-height: 1.15; white-space: nowrap; color: var(--signal-text); background: var(--signal-background); }
+html[data-mode="calrec"] .btn-square { display: grid; grid-template-rows: minmax(0,1fr) auto auto; align-items: stretch; justify-content: stretch; gap: 8px; padding: var(--signal-inset); }
+html[data-mode="calrec"] .btn-square .modifier-container { position: static; min-height: 20px; }
+html[data-mode="calrec"] .btn-square .cue-signals { position: static; }
+html[data-mode="calrec"] .btn-square .cue-label { position: static; min-height: 0; transform: none; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.modifier-container { margin: 0; }
+.shortcut-input { min-width: 0; text-overflow: ellipsis; }
+.shortcut-input[data-recording="true"] { outline: 2px solid #8dd49b; outline-offset: 1px; }
+.custom-input:disabled { opacity: 0.65; }
+.mode-fieldset { margin-top: 24px; }
+.mode-toggle { display: flex; flex-wrap: wrap; gap: 8px; }
+.mode-option { display: flex; align-items: center; gap: 8px; color: #d9d9d9; border: 1px solid #686b70; border-radius: 3px; padding: 10px 12px; }
+.mode-option:has(input:checked) { background: #484a4e; }
+.calrec-settings-section { margin-top: 0; padding-top: 0; border-top: 0; }
+@media (max-width: 700px) {
+    #cue-config-container, #cue-config-container.no-application, #cue-config-container.usb-mode { grid-template-columns: repeat(2,minmax(0,1fr)); }
 }

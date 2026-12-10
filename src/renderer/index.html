@@ -31,56 +31,32 @@
         <div class="row g-3 hidden" id="cue-config-container">
             <h4 id="cue-config-header"></h4>
             <!-- Cue name -->
-            <div class="col-md-3">
-                <label class="form-label app-font-color">Cue Label</label>
+            <div class="cue-field">
+                <label class="form-label app-font-color" for="name" title="Name shown on this cue button.">Label</label>
                 <input type="text" class="form-control custom-input" id="name" placeholder="Label name" maxlength="15">
             </div>
 
             <!-- Application name , up to 15 chars-->
-            <div class="col-md-3">
-                <label class="form-label app-font-color">Application</label>
+            <div class="cue-field" id="cue-application-field">
+                <label class="form-label app-font-color application-label" for="app" title="Enter the process name from Task Manager, for example vlc.exe. In Processes, right-click the application and choose Go to details to find its executable name. Existing window-title entries also work.">Application</label>
                 <input type="text" class="form-control custom-input" id="app" placeholder="App to focus">
             </div>
             
             <!-- Key to send -->
-            <div class="col-md-2">
-                <label class="form-label app-font-color">Key</label>
-                <input type="text" class="form-control custom-input" id="key" placeholder="Key to send" required>
+            <div class="cue-field">
+                <label class="form-label app-font-color" for="key" title="Click the field, then press a key or a combination with Ctrl, Alt, Shift or Win. To start recording with the keyboard, focus this field and press Enter.">Key</label>
+                <input type="text" class="form-control custom-input shortcut-input" id="key" autocomplete="off" readonly aria-label="Cue shortcut recorder">
             </div>
-            
-            <!-- Modifier-1 -->
-            <div class="col-md-2">
-                <label class="form-label app-font-color">Modifier-1</label>
-                <select class="form-select custom-input" name="mod1" id="mod1">
-                    <option value="">None</option>
-                    <option value="alt">Alt</option>
-                    <option value="command">Command (win)</option>
-                    <option value="control">Control</option>
-                    <option value="shift">Shift</option>
-                </select>
-            </div>
-            
-            <!-- Modifier-2 -->
-            <div class="col-md-2">
-                <label class="form-label app-font-color">Modifier-2</label>
-                <select class="form-select custom-input" name="mod2" id="mod2">
-                    <option value="">None</option>
-                    <option value="alt">Alt</option>
-                    <option value="command">Command (win)</option>
-                    <option value="control">Control</option>
-                    <option value="shift">Shift</option>
-                </select>
-            </div> 
 
-            <div class="col-md-6">
-                <label class="form-label app-font-color" for="cue-calrec-gpo">Cue GPO</label>
+            <div class="cue-field mixer-only">
+                <label class="form-label app-font-color" for="cue-calrec-gpo" title="Mixer Trigger: an incoming Ember+ GPO. Its OFF to ON transition selects this cue. Holding it ON does not repeat selection.">Trigger</label>
                 <select class="form-select custom-input calrec-mapping" id="cue-calrec-gpo" aria-describedby="cue-calrec-help"></select>
             </div>
-            <div class="col-md-6">
-                <label class="form-label app-font-color" for="cue-feedback-gpi">Feedback GPI</label>
+            <div class="cue-field mixer-only">
+                <label class="form-label app-font-color" for="cue-feedback-gpi" title="Feedback to Mixer: an outgoing Ember+ GPI held ON while this cue is selected. Configure its tally or button color in Calrec.">Feedback</label>
                 <select class="form-select custom-input calrec-mapping" id="cue-feedback-gpi" aria-describedby="cue-calrec-help"></select>
             </div>
-            <p class="settings-help-text" id="cue-calrec-help">Cue GPO selects this cue. Feedback GPI stays ON while it is selected. Assign each signal to one cue.</p>
+            <p class="settings-help-text mixer-only" id="cue-calrec-help">Trigger selects this cue. Feedback stays ON while selected. Assign each signal to one cue.</p>
             <button class="btn btn-secondary" id="set-cue-config">Save config</button>
 
         </div>
@@ -122,8 +98,7 @@
     <footer class="bg-body-tertiary text-center text-lg-start footer">
         <div class="d-flex justify-content-between align-items-center p-0.8" id="footer-container">
             <div class="communication-indicators">
-                <span id="gpio-led">GPIO BOX: 🔴</span>
-                <span id="calrec-led" data-state="disabled" role="status">CALREC: Disabled</span>
+                <span id="communication-led" role="status" aria-label="GPIO BOX disconnected"><span id="communication-label">GPIO BOX</span><span class="connection-dot" id="communication-dot" data-color="red"></span></span>
             </div>
             
             <div class="logo-container">
@@ -187,8 +162,24 @@
                             <form>
                                 <div class="mb-3 form-check">
                                     <input type="checkbox" class="form-check-input custom-input" id="allow-globals">
-                                    <label class="form-check-label app-font-color" for="allow-globals">Allow global keystrokes</label>
+                                    <label class="form-check-label app-font-color" for="allow-globals">Allow global shortcuts</label>
                                 </div>
+                                <p class="settings-help-text">Send shortcuts at OS level without focusing an application. This applies to both Play and Stop.</p>
+                                <div class="mb-3 form-check">
+                                    <input type="checkbox" class="form-check-input custom-input" id="shared-app-enabled">
+                                    <label class="form-check-label app-font-color" for="shared-app-enabled">Use this application on all buttons</label>
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label app-font-color application-label" for="shared-app" title="Enter the process name from Task Manager, for example vlc.exe. In Processes, right-click the application and choose Go to details to find its executable name. Existing window-title entries also work.">Application</label>
+                                    <input type="text" class="form-control custom-input" id="shared-app" placeholder="Application for every cue and Stop" autocomplete="off">
+                                </div>
+                                <fieldset class="mode-fieldset">
+                                    <legend class="form-label app-font-color">Mode</legend>
+                                    <div class="mode-toggle">
+                                        <label class="mode-option"><input type="radio" name="operating-mode" id="mode-usb" value="usb" checked> USB GPIO Box</label>
+                                        <label class="mode-option"><input type="radio" name="operating-mode" id="mode-calrec" value="calrec"> Calrec Ember+</label>
+                                    </div>
+                                </fieldset>
                             </form>
                         </div>
 
@@ -254,6 +245,7 @@
                                                 <span class="key-modifier key-indicator">alt</span>
                                                 <span class="key-modifier key-indicator">control</span>
                                             </div>
+                                            <div class="cue-signals mixer-only"><span class="cue-signal">Trigger: 1</span><span class="cue-signal">Feedback: 1</span></div>
                                         </button>
                                     </div>
                                 </div>
@@ -263,7 +255,7 @@
                         <!-- Communications Setting Tab -->
                         <div class="tab-pane fade" id="v-pills-dom" role="tabpanel" aria-labelledby="v-pills-dom-tab">
                             <form>
-                                <div class="mb-3">
+                                <div class="mb-3" id="usb-settings">
                                     <label class="form-label app-font-color">Select Com Port [USB]</label>
                                     <select class="form-select custom-input" id="serial-port">
                                             <option value="COM1">Com-1</option>
@@ -281,12 +273,8 @@
                                       </select>
                                 </div>
 
-                                <div class="calrec-settings-section">
+                                <div class="calrec-settings-section" id="calrec-settings" hidden>
                                     <h3 class="settings-section-title">Calrec Ember+</h3>
-                                    <div class="mb-3 form-check">
-                                        <input type="checkbox" class="form-check-input custom-input" id="calrec-enabled">
-                                        <label class="form-check-label app-font-color" for="calrec-enabled">Enable Calrec</label>
-                                    </div>
                                     <div class="calrec-fields">
                                         <div class="mb-3">
                                             <label class="form-label app-font-color" for="calrec-host">IP address</label>
@@ -298,13 +286,28 @@
                                         </div>
                                     </div>
                                     <div class="mb-3">
-                                        <label class="form-label app-font-color" for="calrec-play-gpo">Play GPO</label>
+                                        <label class="form-label app-font-color" for="calrec-play-gpo" title="Incoming mixer GPO. OFF to ON plays the selected cue once; ON to OFF sends Stop when enabled below.">Play Trigger</label>
                                         <select class="form-select custom-input calrec-mapping" id="calrec-play-gpo"></select>
                                     </div>
-                                    <p class="settings-help-text">Play fires the selected cue once when its GPO turns ON. Map each cue's Feedback GPI to a Calrec tally for its surface indication.</p>
+                                    <p class="settings-help-text">Play fires the selected cue once when its Trigger turns ON. Configure each cue's Feedback GPI in Calrec for its surface indication.</p>
+                                    <div class="mb-3 form-check">
+                                        <input type="checkbox" class="form-check-input custom-input" id="stop-on-close">
+                                        <label class="form-check-label app-font-color" for="stop-on-close">Send Stop on fader close</label>
+                                    </div>
+                                    <div id="stop-controls" hidden>
+                                        <div class="mb-3">
+                                            <label class="form-label app-font-color" for="stop-key" title="Click the field, then press the Stop shortcut. One primary key plus Ctrl, Alt, Shift or Win is supported.">Stop shortcut</label>
+                                            <input type="text" class="form-control custom-input shortcut-input" id="stop-key" readonly autocomplete="off" aria-label="Stop shortcut recorder">
+                                        </div>
+                                        <div class="mb-3" id="stop-application-field">
+                                            <label class="form-label app-font-color application-label" for="stop-app" title="Application for Stop only. Play uses the selected cue's application. Enter the process name from Task Manager (Processes, then Go to details), for example vlc.exe. Existing window-title entries also work.">Stop application</label>
+                                            <input type="text" class="form-control custom-input" id="stop-app" placeholder="Application to focus for Stop" autocomplete="off">
+                                        </div>
+                                        <p class="settings-help-text">Stop fires once when the Play Trigger changes from ON to OFF. Global shortcuts or the shared application override its target. Selection and Feedback stay active.</p>
+                                    </div>
                                     <p class="calrec-status" id="calrec-status" role="status" data-state="disabled">Disabled</p>
                                 </div>
-                                <div class="driver-download-section">
+                                <div class="driver-download-section" id="usb-driver-settings">
                                     <label class="form-label app-font-color">GPIO Box Controller Driver</label>
                                     <p class="settings-help-text">
                                         To use an Arduino or ESP32-based GPIO box, install the USB serial controller driver on this PC first. Download the driver package here, then run the installer before connecting the controller.

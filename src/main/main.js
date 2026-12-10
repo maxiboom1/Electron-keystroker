@@ -11,7 +11,7 @@ const expressApp = require('./server'); // Assuming the file is named server.js
 const { CalrecService } = require('../services/calrecService');
 const { CueController } = require('../services/cueController');
 const calrecService = new CalrecService();
-const cueController = new CueController(appConfig, calrecService, focusWindow);
+const cueController = new CueController(appConfig, calrecService, focusWindow, serialService);
 const broadcast = (channel, data) => BrowserWindow.getAllWindows().forEach(window => {
     if (!window.isDestroyed()) window.webContents.send(channel, data);
 });
@@ -21,6 +21,7 @@ cueController.on('diagnostic', message => {
     broadcast('cue-diagnostic', message);
 });
 calrecService.on('status', status => broadcast('calrec-status', status));
+cueController.on('communication-status', status => broadcast('communication-status', status));
 calrecService.on('diagnostic', message => console.warn(message));
 
 const gotTheLock = app.requestSingleInstanceLock();
@@ -38,7 +39,6 @@ app.whenReady().then(async () => {
 
     const win = createWindow();
     setupTray(win, () => cueController.play('tray'));
-    serialService.connect(appConfig.getSerialPort());
     await cueController.start();
     //getAvailableWindows();
     expressApp();
@@ -66,21 +66,6 @@ app.on("window-all-closed", () => {
     }
 });
 
-serialService.on('port-opened', () => {
-    console.log(`Event:port-opened`);
-
-    BrowserWindow.getAllWindows().forEach(window => {
-        window.webContents.send('update-led', 'yellow');
-    });
-});
-
-serialService.on('connected', () => {
-    console.log(`Event:connected`);
-    BrowserWindow.getAllWindows().forEach(window => {
-        window.webContents.send('update-led', 'green');
-    });
-});
-
 serialService.on('data', (data) => {
     
     if (data === "tick") {
@@ -91,13 +76,6 @@ serialService.on('data', (data) => {
     } else {
         console.error("Unexpected serial data received:", data);
     }
-});
-
-serialService.on('disconnected', () => {
-    console.log(`Event:disconnected`);
-    BrowserWindow.getAllWindows().forEach(window => {
-        window.webContents.send('update-led', 'red');
-    });
 });
 
 serialService.on('error', (error) => console.log(`Error: ${error.message}`));
@@ -112,6 +90,7 @@ ipcMain.handle('appClose', async (event) => {
 
 ipcMain.handle('getConfig', async () => ({ ...appConfig.getConfig(), appVersion: app.getVersion() }));
 ipcMain.handle('getCalrecStatus', async () => calrecService.getStatus());
+ipcMain.handle('getCommunicationStatus', async () => cueController.getCommunicationStatus());
 
 ipcMain.handle('getCueByNumber', async (event, number) => { return appConfig.getCueByNumber(number); });
 
@@ -121,12 +100,7 @@ ipcMain.handle('setCueToActive', async (event, number) => cueController.select(n
 
 ipcMain.handle('setConfig', async (event, config) => { 
     
-    const previousPort = appConfig.getSerialPort();
     await cueController.updateConfig(config);
-    if (appConfig.getSerialPort() !== previousPort) {
-        serialService.closeConnection();
-        serialService.connect(appConfig.getSerialPort());
-    }
     return;
 });
 

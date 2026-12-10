@@ -17,6 +17,7 @@ class SerialService extends EventEmitter {
         this.shouldReconnect = true;
         this.lastPath = path;  // Store the path for potential reconnection
         if (!this.port) {
+            this.emit('connecting');
             try {
                 
                 this.port = new SerialPort({ path: path, baudRate: 9600 });

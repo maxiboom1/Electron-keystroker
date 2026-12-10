@@ -31,7 +31,10 @@ test('1.2 configuration migrates without losing selection, COM port, appearance 
     assert.equal(config.selectedCueBackground, '#123456');
     assert.equal(config.getActiveCue().name, 'Clip Three');
     assert.deepEqual(config.getActiveCue().keyTap, old.cues.cue3.keyTap);
-    assert.deepEqual(config.calrec, { enabled: false, host: '10.10.10.15', port: 62001, playGpo: null });
+    assert.equal(config.mode, 'usb');
+    assert.deepEqual(config.sharedApplication, { enabled: false, application: '' });
+    assert.deepEqual(config.calrec, { host: '10.10.10.15', port: 62001, playGpo: null,
+        stopOnFaderClose: false, stopShortcut: null, stopApplication: '' });
     assert.equal(config.configFilePath, file);
     assert.ok(Object.values(config.cues).every(c => c.calrecGpo === null && c.feedbackGpi === null));
     config.setCueToActive(4);
@@ -64,6 +67,10 @@ test('selection is applied before Play and the lowest cue wins a simultaneous ti
     assert.deepEqual(played, ['One']);
     assert.equal(config.getCueByNumber(1).active, true);
     assert.equal(calrec.feedback.selected, 5);
+    controller.select(1, 'mouse');
+    controller.handleGpos([{ gpo: 1, active: true }]);
+    assert.equal(config.getCueByNumber(1).active, true, 'held signals must not override mouse selection');
+    controller.handleGpos([{ gpo: 1, active: false }]);
     controller.handleGpos([{ gpo: 1, active: true }]);
     assert.equal(config.getCueByNumber(2).active, true);
     controller.handleGpos([{ gpo: 1, active: false }]);
@@ -76,7 +83,7 @@ test('initial GPO states never select/play; no selected cue or execution failure
     const diagnostics = []; controller.on('diagnostic', message => diagnostics.push(message));
     controller.handleGpos([{ gpo: 1, active: true, initial: true }, { gpo: 20, active: true, initial: true }]);
     assert.equal(config.getActiveCue(), null); assert.equal(played.length, 0);
-    assert.equal(controller.play('usb'), false);
+    assert.equal(controller.play('calrec'), false);
     assert.match(diagnostics[0], /select a cue/);
     controller.select(1);
     controller.execute = () => { throw new Error('window not found'); };

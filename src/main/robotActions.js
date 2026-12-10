@@ -1,26 +1,11 @@
 const robot = require('robotjs');
 const { windowManager } = require("node-window-manager");
 const appConfig = require("../services/appConfig.js");
+const { createShortcutExecutor } = require('../services/shortcutExecutor');
 
-// Function to focus a window by its title
+// Shared cue/Stop executor; supports process names and legacy window-title entries.
 function focusWindow(cue = appConfig.getActiveCue()) {
-    if (!cue || !cue.keyTap?.key) throw new Error('Select a configured cue first.');
-
-    if (cue.app.length < 1) {
-        if (!appConfig.allowGlobals) throw new Error('Global keystrokes are disabled.');
-        sendKeystroke(cue.keyTap);
-        return;
-    }
-    
-    const windows = windowManager.getWindows();
-    const targetWindow = windows.find(win => win.getTitle().includes(cue.app));
-    if (targetWindow) {
-        targetWindow.bringToTop();
-        sendKeystroke(cue.keyTap);
-        //targetWindow.minimize(); 
-    } else throw new Error(`Application window not found: ${cue.app}`);
-
-    return;
+    return createShortcutExecutor(appConfig, robot, windowManager)(cue);
 }
 
 // Function to send keystrokes

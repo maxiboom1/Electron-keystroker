@@ -2,16 +2,11 @@
  
 ## Application overview
 
-The primary goal is to develop a GPIO box, enabling by GPI shortcuts triggering of app focus and keystroke transmission.
-This setup involves a GPIO box and a Electron desktop application.
-Currently, GPIO box is ESP32 based, and connection method is serial (via USB).
+Keystroker runs on the playout PC and holds nine selectable cues. Each cue stores a label, application and shortcut. A USB GPIO Box or Calrec Ember+ Play Trigger executes the selected cue's shortcut; the communication mode is selected in General settings.
 
-Keystroker application operates on the target PC, monitoring serial triggers to execute keystrokes.
-It utilizes the robotjs library for key transmission and node-window-manager for managing application focus.
-The application has appConfig class that storing cues.
-Cue is a data object that includes keystroke values (key, and modifiers), and app name to focus. It also has "name" and "active" properties related to app management => name is the custom name for cue that will be printed on ui cue button, and active is the selected cue - this cue will be fired if we get GPI trigger.
-In total - we initialize 9 cues in appConfig.
-The app can handle up to 2 modifiers.
+Calrec cue Triggers select cues, and Feedback signals identify the selected cue on the mixer. Optional Stop on fader close sends a separate shortcut when the Play Trigger turns OFF. Global shortcuts bypass application focusing; the shared application setting can instead focus the same application for every cue and Stop.
+
+Click a shortcut field and press a single key or a key with Ctrl, Alt, Shift and/or Win. Up to all four modifiers are supported. Application entries accept executable names from Task Manager (such as `vlc.exe`) and existing window-title matches.
 Cue data struct:
 ```
 cues:{
@@ -19,6 +14,8 @@ cues:{
         "active": false,
         "app": "",
         "name": "",
+        "calrecGpo": null,
+        "feedbackGpi": null,
         "keyTap": {
         "key": "",
         "modifiers": []
@@ -31,7 +28,7 @@ cues:{
 AppConfig cue methods:
 
 ```
-// Provides {cues,serialPort} on app start to render front page UI.
+// Provides cues, mode, targeting, serial, Calrec and appearance settings for the UI.
 getConfig(){}
 
 // Return cues.cue${number} for front page - when user enter config of cue.
@@ -50,6 +47,20 @@ async modifyCue(cue, number)
 
 
 ## Change-log:
+
+### 2.0.1
+
+- Added single-field shortcut recording, including single keys and combinations with up to four modifiers.
+- Added exclusive USB GPIO Box / Calrec Ember+ modes, a shared application setting and explicit OS-level global shortcuts.
+- Added optional one-shot Stop on the Play Trigger's falling edge, with its own shortcut and application target.
+- Renamed cue mappings to Trigger and Feedback, added cue corner indicators and explanatory tooltips, and compacted the editor into one responsive row.
+- Unified the footer connection indicator and retained feedback diagnostics in Communication settings.
+- Preserved saved cues, legacy application-title entries, mappings, selection, appearance, USB triggers, tray actions and Calrec protocol/feedback behavior.
+- Added release rules in AGENTS.md and a verified Windows unpacked-only build that keeps only the current distribution in dist.
+
+See [2.0.1 setup and remote acceptance checks](docs/Calrec-2.0.1-Setup.md).
+
+See [2.0.1 verification results and limitations](docs/2.0.1-Verification.md).
 
 ### 2.0.0
 
@@ -152,15 +163,16 @@ Calrec tests use a local simulated provider and captured hardware packets. They 
 ```
 npm test
 npm run test:ui
+npm run dist
 ```
 
-After building the Windows package, run `node scripts/run-packaged-smoke.cjs` to check the packaged protocol, feedback and native dependencies against the local simulator. UI captures and verification reports are written under `out/v2-smoke/`.
+The staged build also runs the actual packaged renderer through the Electron UI checks before replacing the previous distribution.
 
-The Electron UI check also verifies that the native shortcut modules load. Close any running development instance before rebuilding native modules. If the bindings have already passed that check, packaging can reuse them:
+`npm run dist` builds Windows directory output in staging, runs the packaged protocol, feedback, shortcut-targeting and native-dependency smoke check, then replaces the previous distribution. After success, `dist` contains only `win-unpacked`. Run `dist/win-unpacked/Keystroker.exe`; copy the entire folder to the target PC. No target-machine Node.js/npm installation is needed. Exit any copy running from dist before replacing the folder.
 
-```
-node node_modules/electron-builder/cli.js --win --config.npmRebuild=false
-```
+Installers, standalone/self-extracting EXEs and ZIP packages are built only on explicit request. Standard releases do not create them or retain old versions in dist. Existing installer configuration remains available for specifically requested installer builds.
+
+Use `npm run test:packaged` to recheck the current unpacked folder. UI captures and test reports are written under `out/<version>-smoke/`. The Electron UI check verifies that native shortcut modules load and exercises all global/shared/mode combinations without sending OS shortcuts. Packaging reuses the pinned Electron native bindings and verifies their ABI in staging. Close a running development instance before rebuilding those bindings.
 
 - After running `npm i`, rebuild RobotJS for the Electron runtime:
 
