@@ -23,7 +23,7 @@ test('captured Calrec packets preserve baselines, partial updates and missing id
     service.on('gpo-changes', c => changes.push(...c));
     const packet = name => Buffer.from(fixtures.find(p => p.name === name).berHex, 'hex');
     service.acceptPacket(packet('initial-off'));
-    assert.equal(service.outputs.states.size, 20);
+    assert.equal(service.outputs.states.size, 80);
     assert.equal(changes.length, 0);
     service.acceptPacket(packet('identifier-omitted'));
     assert.equal(service.outputs.metadata.identifier, 'outputs');
@@ -39,13 +39,13 @@ test('captured Calrec packets preserve baselines, partial updates and missing id
     assert.deepEqual(changes.at(-1), { gpo: 2, target: 1, active: false, initial: false });
 });
 
-test('feedback encoder only writes the inputs matrix and targets 0–19', () => {
-    const root = berDecode(feedbackRequest([0, 19], true)).value;
+test('feedback encoder only writes the inputs matrix and targets 0–79', () => {
+    const root = berDecode(feedbackRequest([0, 19, 20, 79], true)).value;
     const matrix = Object.values(root)[0];
     assert.equal(matrix.path, INPUTS);
     assert.deepEqual(Object.values(matrix.contents.connections).map(c => [c.target, c.operation, c.sources]),
-        [[0, 'CONNECT', [0]], [19, 'CONNECT', [0]]]);
-    assert.throws(() => feedbackRequest([20], false));
+        [[0, 'CONNECT', [0]], [19, 'CONNECT', [0]], [20, 'CONNECT', [0]], [79, 'CONNECT', [0]]]);
+    assert.throws(() => feedbackRequest([80], false));
 });
 
 test('TCP discovery, multipart frames and live edges work without background polling', async t => {

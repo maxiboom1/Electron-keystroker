@@ -8,19 +8,20 @@ const { EventEmitter } = require('events');
 const { AppConfig } = require('../src/services/appConfig');
 const { CueController } = require('../src/services/cueController');
 
-const cueEdit = (config, n, patch) => ({ ...config.getCueByNumber(n), ...patch });
+const cueEdit = (config, n, patch) => ({ ...config.getCueByNumber(n), app: 'player.exe',
+    keyTap: { key: 'a', modifiers: [] }, ...patch });
 function controllerSetup() {
     const config = new AppConfig();
     config.setConfig({ calrec: { enabled: true, playGpo: 20 } });
     const calrec = new EventEmitter();
-    calrec.setFeedback = (gpis, selected) => { calrec.feedback = { gpis, selected }; };
+    calrec.setFeedback = groups => { calrec.feedback = groups; };
     calrec.configure = async () => {};
     const played = [];
     const controller = new CueController(config, calrec, cue => played.push(cue.name));
     return { config, calrec, controller, played };
 }
 
-test('1.2 configuration migrates without losing selection, COM port, appearance or shortcuts', () => {
+test('1.2 configuration preserves selection, COM port and shortcuts while retiring all appearance settings', () => {
     const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'keystroker-config-'));
     const file = path.join(folder, 'config.json');
     const old = { _serialPort: 'COM8', allowGlobals: true, selectedCueBackground: '#123456', buttonFontFamily: 'Calibri, Arial, sans-serif',
@@ -29,9 +30,7 @@ test('1.2 configuration migrates without losing selection, COM port, appearance 
     fs.writeFileSync(file, JSON.stringify(old));
     const config = new AppConfig(); config.setConfigFilePath(file);
     assert.equal(config.getSerialPort(), 'COM8');
-    assert.equal(config.selectedCueBackground, '#123456');
-    assert.equal(config.cueLabelFontSize, 16, 'legacy named sizes start at the smaller default');
-    for (const retired of ['shortcutLabelFontSize', 'buttonFontFamily', 'buttonFontWeight']) {
+    for (const retired of ['selectedCueBackground', 'cueLabelFontSize', 'shortcutLabelFontSize', 'buttonFontFamily', 'buttonFontWeight']) {
         assert.equal(Object.hasOwn(config.getConfig(), retired), false, 'retired typography must not override the fixed style');
     }
     assert.equal(config.getActiveCue().name, 'Clip Three');
@@ -43,14 +42,14 @@ test('1.2 configuration migrates without losing selection, COM port, appearance 
     assert.equal(config.configFilePath, file);
     assert.ok(Object.values(config.cues).every(c => c.calrecGpo === null && c.feedbackGpi === null));
     config.setConfig({ cueLabelFontSize: 18 });
-    assert.throws(() => config.setConfig({ cueLabelFontSize: 9 }), /10 to 32/);
-    assert.throws(() => config.setConfig({ cueLabelFontSize: 33 }), /10 to 32/);
+    assert.equal(Object.hasOwn(config.getConfig(), 'cueLabelFontSize'), false);
     config.setCueToActive(4);
     const reloaded = new AppConfig(); reloaded.setConfigFilePath(file);
     assert.equal(reloaded.getCueByNumber(4).active, true);
     assert.equal(reloaded.getCueByNumber(3).name, 'Clip Three');
-    assert.equal(reloaded.selectedCueBackground, '#123456');
-    assert.equal(reloaded.cueLabelFontSize, 18);
+    assert.equal(Object.keys(reloaded.cues).length, 36);
+    assert.equal(Object.keys(reloaded.shotboxes).length, 36);
+    assert.equal(reloaded.getShotboxByNumber(36).keyTap, null);
     assert.equal(Object.hasOwn(JSON.parse(fs.readFileSync(file, 'utf8')), 'buttonFontFamily'), false);
 });
 
@@ -62,7 +61,7 @@ test('mappings validate conflicts and can be cleared; endpoint validation is tra
     assert.throws(() => config.setConfig({ calrec: { playGpo: 1 } }), /reserved for Play/);
     assert.throws(() => config.setConfig({ calrec: { port: 0 } }), /port/);
     assert.throws(() => config.setConfig({ calrec: { host: 'not an ip' } }), /IPv4/);
-    assert.throws(() => config.modifyCue(cueEdit(config, 1, { calrecGpo: 21 }), 1), /1–20/);
+    assert.throws(() => config.modifyCue(cueEdit(config, 1, { calrecGpo: 81 }), 1), /1–80/);
     assert.equal(config.calrec.port, 62001);
     config.modifyCue(cueEdit(config, 1, { calrecGpo: null, feedbackGpi: null }), 1);
     assert.equal(config.getCueByNumber(1).calrecGpo, null);
@@ -77,7 +76,7 @@ test('selection is applied before Play and the lowest cue wins a simultaneous ti
     controller.handleGpos([{ gpo: 20, active: true }, { gpo: 1, active: true }, { gpo: 2, active: true }]);
     assert.deepEqual(played, ['One']);
     assert.equal(config.getCueByNumber(1).active, true);
-    assert.equal(calrec.feedback.selected, 5);
+    assert.equal(calrec.feedback.cues.selectedGpi, 5);
     controller.select(1, 'mouse');
     controller.handleGpos([{ gpo: 1, active: true }]);
     assert.equal(config.getCueByNumber(1).active, true, 'held signals must not override mouse selection');

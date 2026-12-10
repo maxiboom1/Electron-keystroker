@@ -4,6 +4,11 @@ const net = require('net');
 const { EventEmitter } = require('events');
 const { S101Codec, berDecode } = require('emberplus-connection');
 const { INPUTS, OUTPUTS, directoryRequest, feedbackRequest, elements, MatrixState } = require('./calrecProtocol');
+const { GPIO_COUNT } = require('./buttonLayout');
+const GROUP_NAMES = ['cues', 'shotboxes'];
+const freshGroups = () => Object.fromEntries(GROUP_NAMES.map(name => [name,
+    { owned: new Set(), desired: null, revision: 0, retry: null, error: '' }]));
+const sameSet = (a, b) => a.size === b.size && [...a].every(value => b.has(value));
 
 class CalrecService extends EventEmitter {
     constructor(timing = {}) {
@@ -13,10 +18,9 @@ class CalrecService extends EventEmitter {
             discoveryStep: 100, ...timing };
         this.config = { enabled: false, host: '10.10.10.15', port: 62001 };
         this.status = { connection: 'disabled', feedback: 'inactive', message: '' };
-        this.owned = new Set();
+        this.groups = freshGroups();
         this.retired = new Set();
-        this.desired = null;
-        this.feedbackRevision = 0;
+        this.retiredOwners = new Map();
         this.session = 0;
         this.timers = new Set();
         this.socket = null;
@@ -27,11 +31,11 @@ class CalrecService extends EventEmitter {
         this.inputError = null;
         this.pending = null;
         this.feedbackTask = null;
-        this.feedbackRetry = null;
         this.configureQueue = Promise.resolve();
     }
 
     getStatus() { return { ...this.status, host: this.config.host, port: this.config.port }; }
+    get owned() { return new Set(GROUP_NAMES.flatMap(name => [...this.groups[name].owned])); }
 
     setStatus(patch) {
         const next = { ...this.status, ...patch };
@@ -56,7 +60,7 @@ class CalrecService extends EventEmitter {
             const endpointChanged = next.host !== this.config.host || next.port !== this.config.port;
             await this.close();
             if (this.disposed) return;
-            if (endpointChanged) { this.owned.clear(); this.retired.clear(); this.desired = null; }
+            if (endpointChanged) { this.groups = freshGroups(); this.retired.clear(); this.retiredOwners.clear(); }
             this.config = next;
             this.emit('status', this.getStatus());
             if (next.enabled) { this.stopped = false; this.closing = false; this.connect(); }
@@ -65,16 +69,39 @@ class CalrecService extends EventEmitter {
         return task;
     }
 
-    setFeedback(gpis, selectedGpi) {
-        const next = new Set(gpis.filter(n => Number.isInteger(n) && n >= 1 && n <= 20).map(n => n - 1));
-        for (const target of this.owned) if (!next.has(target)) this.retired.add(target);
-        for (const target of next) this.retired.delete(target);
-        const desired = selectedGpi == null ? null : selectedGpi - 1;
-        if (desired !== null && !next.has(desired)) throw new Error('Selected feedback GPI must belong to an assigned cue.');
-        const changed = desired !== this.desired || [...next].join(',') !== [...this.owned].join(',');
-        this.owned = next;
-        this.desired = desired;
-        if (changed) this.feedbackRevision++;
+    setFeedback(specification, selectedGpi) {
+        // Preserve the original single-group API for protocol tools and existing callers.
+        if (Array.isArray(specification)) specification = { cues: { gpis: specification, selectedGpi } };
+        const owners = new Map();
+        const next = Object.fromEntries(GROUP_NAMES.map(name => {
+            const settings = specification[name] || { gpis: [], selectedGpi: null };
+            const owned = new Set();
+            for (const number of settings.gpis) {
+                if (!Number.isInteger(number) || number < 1 || number > GPIO_COUNT) throw new Error('Feedback GPI must be 1–80.');
+                if (owners.has(number - 1)) throw new Error('Feedback GPIs must be unique across both groups.');
+                owners.set(number - 1, name);
+                owned.add(number - 1);
+            }
+            const desired = settings.selectedGpi == null ? null : settings.selectedGpi - 1;
+            if (desired !== null && !owned.has(desired)) throw new Error('Selected feedback GPI must belong to an assigned button.');
+            return [name, { owned, desired }];
+        }));
+        for (const name of GROUP_NAMES) {
+            const group = this.groups[name];
+            let retired = false;
+            for (const target of group.owned) if (owners.get(target) !== name) {
+                this.retired.add(target);
+                this.retiredOwners.set(target, name);
+                retired = true;
+            }
+            if (retired || group.desired !== next[name].desired || !sameSet(group.owned, next[name].owned)) {
+                group.revision++;
+                this.cancel(group.retry);
+                group.retry = null;
+                group.error = '';
+            }
+            Object.assign(group, next[name]);
+        }
         this.syncFeedback();
     }
 
@@ -84,6 +111,7 @@ class CalrecService extends EventEmitter {
         this.inputs = new MatrixState();
         this.outputs = new MatrixState();
         this.inputError = null;
+        for (const group of Object.values(this.groups)) { group.error = ''; group.retry = null; }
         this.setStatus({ connection: 'connecting', feedback: 'inactive', message: '' });
         const socket = new net.Socket();
         const codec = new S101Codec();
@@ -134,7 +162,7 @@ class CalrecService extends EventEmitter {
     clearTimers() {
         for (const timer of this.timers) clearTimeout(timer);
         this.timers.clear();
-        this.feedbackRetry = null;
+        for (const group of Object.values(this.groups)) group.retry = null;
     }
 
     heartbeat(session) {
@@ -200,44 +228,91 @@ class CalrecService extends EventEmitter {
     }
 
     syncFeedback() {
-        if (!this.isOpen() || !this.outputs.ready || this.closing || this.stopped || this.feedbackTask || this.feedbackRetry) return;
+        if (!this.isOpen() || !this.outputs.ready || this.closing || this.stopped || this.feedbackTask) return;
+        this.publishFeedback();
+        if (!GROUP_NAMES.some(name => this.groupRunnable(name))) return;
         const session = this.session;
-        const task = this.feedbackLoop(session).catch(error => {
-            if (this.session !== session || this.closing || this.stopped || !this.isOpen()) return;
-            this.setStatus({ feedback: 'warning', message: error.message });
-            this.feedbackRetry = this.later(() => {
-                this.feedbackRetry = null;
-                if (this.inputError) this.requestDirectory(INPUTS);
-                this.syncFeedback();
-            }, this.timing.feedbackRetry);
-        }).finally(() => {
+        const task = this.feedbackLoop(session).catch(error => this.emit('diagnostic', error.message)).finally(() => {
             if (this.feedbackTask === task) {
                 this.feedbackTask = null;
-                const mismatch = [...new Set([...this.owned, ...this.retired])]
-                    .some(target => this.inputs.states.get(target) !== (target === this.desired));
-                if (this.session !== session || mismatch) this.syncFeedback();
+                this.syncFeedback();
             }
         });
         this.feedbackTask = task;
     }
 
+    groupRetired(name) { return [...this.retired].filter(target => this.retiredOwners.get(target) === name); }
+
+    groupOff(name) {
+        const group = this.groups[name];
+        return [...new Set([...group.owned].filter(target => target !== group.desired).concat(this.groupRetired(name)))];
+    }
+
+    groupNeedsSync(name) {
+        const group = this.groups[name];
+        return this.groupRetired(name).length > 0 ||
+            (group.owned.size > 0 && !!this.inputError) ||
+            [...group.owned].some(target => this.inputs.states.get(target) !== (target === group.desired)) ||
+            (group.desired !== null && this.retired.has(group.desired));
+    }
+
+    groupRunnable(name) {
+        const group = this.groups[name];
+        if (group.retry || !this.groupNeedsSync(name)) return false;
+        // A transferred mapping must finish its former owner's OFF acknowledgement first.
+        const blocked = group.desired !== null && this.retired.has(group.desired) && this.retiredOwners.get(group.desired) !== name;
+        return !blocked || !!this.inputError || this.groupRetired(name).length > 0 ||
+            this.groupOff(name).some(target => this.inputs.states.get(target) !== false);
+    }
+
+    publishFeedback() {
+        const feedbackGroups = {};
+        const warnings = [];
+        let pending = false;
+        for (const name of GROUP_NAMES) {
+            const group = this.groups[name];
+            const needsSync = this.groupNeedsSync(name);
+            if (!needsSync) { this.cancel(group.retry); group.retry = null; group.error = ''; }
+            const state = group.error ? 'warning' : needsSync ? 'pending' : group.owned.size ? 'synced' : 'inactive';
+            feedbackGroups[name] = { state, message: group.error };
+            if (group.error) warnings.push(`${name === 'cues' ? 'Cue' : 'Shotbox'} feedback: ${group.error}`);
+            pending ||= state === 'pending';
+        }
+        const feedback = warnings.length ? 'warning' : pending ? 'pending' : this.owned.size ? 'synced' : 'inactive';
+        this.setStatus({ feedback, feedbackGroups, message: warnings.join(' ') });
+    }
+
     async feedbackLoop(session) {
-        while (session === this.session && !this.closing && this.isOpen()) {
-            if (this.inputError) throw this.inputError;
-            const revision = this.feedbackRevision;
-            const targets = new Set([...this.owned, ...this.retired]);
-            if (!targets.size) { this.setStatus({ feedback: 'inactive', message: '' }); return; }
-            this.setStatus({ feedback: 'pending', message: '' });
-            const off = [...targets].filter(target => target !== this.desired && this.inputs.states.get(target) !== false);
-            if (off.length) await this.writeFeedback(off, false);
-            if (session !== this.session || this.closing) return;
-            for (const target of this.retired) if (this.inputs.states.get(target) === false) this.retired.delete(target);
-            if (revision !== this.feedbackRevision) continue;
-            if (this.desired !== null && this.inputs.states.get(this.desired) !== true) await this.writeFeedback([this.desired], true);
-            if (session !== this.session || this.closing) return;
-            if (revision !== this.feedbackRevision) continue;
-            this.setStatus({ feedback: this.owned.size ? 'synced' : 'inactive', message: '' });
-            return;
+        // One writer, two independent retry lanes. Failure in one lane cannot starve the other.
+        for (const name of GROUP_NAMES) {
+            if (session !== this.session || this.closing || !this.isOpen()) return;
+            if (!this.groupRunnable(name)) continue;
+            const group = this.groups[name], revision = group.revision;
+            try {
+                if (this.inputError) throw this.inputError;
+                const off = this.groupOff(name).filter(target => this.inputs.states.get(target) !== false);
+                if (off.length) await this.writeFeedback(off, false);
+                if (session !== this.session || this.closing) return;
+                for (const target of this.groupRetired(name)) if (this.inputs.states.get(target) === false) {
+                    this.retired.delete(target);
+                    this.retiredOwners.delete(target);
+                }
+                if (revision !== group.revision) continue;
+                if (group.desired !== null && !this.retired.has(group.desired) && this.inputs.states.get(group.desired) !== true) {
+                    await this.writeFeedback([group.desired], true);
+                }
+                group.error = '';
+            } catch (error) {
+                if (session !== this.session || this.closing || !this.isOpen()) return;
+                if (revision !== group.revision) continue;
+                group.error = error.message;
+                group.retry = this.later(() => {
+                    group.retry = null;
+                    if (this.inputError) this.requestDirectory(INPUTS);
+                    this.syncFeedback();
+                }, this.timing.feedbackRetry);
+            }
+            this.publishFeedback();
         }
     }
 

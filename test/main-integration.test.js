@@ -24,7 +24,8 @@ test('main process shares USB/tray/Calrec actions and performs feedback cleanup 
     app.quit = () => { quitCalls++; app.emit('before-quit', { preventDefault() {} }); };
     const config = new AppConfig();
     config.setConfig({ calrec: { enabled: true, playGpo: 20 } });
-    config.modifyCue({ ...config.getCueByNumber(2), name: 'Clip 2', calrecGpo: 2, feedbackGpi: 2 }, 2);
+    config.modifyCue({ ...config.getCueByNumber(1), app: 'player.exe', keyTap: { key: 'a' } }, 1);
+    config.modifyCue({ ...config.getCueByNumber(2), name: 'Clip 2', app: 'player.exe', keyTap: { key: 'b' }, calrecGpo: 2, feedbackGpi: 2 }, 2);
     config.setCueToActive(1);
     config.setConfigFilePath = () => {};
     serial.connect = port => ports.push(port);
@@ -56,7 +57,7 @@ test('main process shares USB/tray/Calrec actions and performs feedback cleanup 
     serial.emit('data', 'tick');
     trayPlay();
     instance.emit('gpo-changes', [{ gpo: 2, active: true }, { gpo: 20, active: true }]);
-    assert.deepEqual(played, ['My custom name', 'Clip 2'], 'USB ticks must be ignored in Calrec mode');
+    assert.deepEqual(played, ['Cue 1', 'Clip 2'], 'USB ticks must be ignored in Calrec mode');
     assert.equal((await handlers.get('getConfig')()).appVersion, require('../package.json').version);
     assert.deepEqual(ports, []);
     assert.ok(messages.some(message => message.name === 'cue-selection'));
@@ -66,18 +67,27 @@ test('main process shares USB/tray/Calrec actions and performs feedback cleanup 
     assert.deepEqual(ports, ['COM8']);
     serial.emit('data', 'tick');
     instance.emit('gpo-changes', [{ gpo: 2, active: true }, { gpo: 20, active: true }]);
-    assert.deepEqual(played, ['My custom name', 'Clip 2', 'My custom name']);
+    assert.deepEqual(played, ['Cue 1', 'Clip 2', 'Cue 1']);
     serial.emit('connected');
     assert.equal((await handlers.get('getCommunicationStatus')()).color, 'green');
     assert.equal((await handlers.get('getCommunicationStatus')()).label, 'GPIO BOX');
     await handlers.get('setConfig')(null, { serialPort: 'COM9' });
     assert.deepEqual(ports, ['COM8', 'COM9']);
+    await handlers.get('modifyShotbox')(null, { ...config.getShotboxByNumber(36), name: 'Instant 36', app: 'player.exe',
+        keyTap: { key: 'space' }, calrecGpo: 80, feedbackGpi: 80 }, 36);
+    assert.equal((await handlers.get('getShotboxByNumber')(null, 36)).name, 'Instant 36');
+    const navigation = await handlers.get('setActiveBank')(null, { kind: 'shotbox', bank: 4 });
+    assert.equal(navigation.bank, 4); assert.equal(played.length, 3, 'bank navigation must not execute');
+    await handlers.get('triggerShotbox')(null, 36);
+    assert.equal(played.at(-1), 'Instant 36'); assert.equal(config.getActiveNumber('cue'), 1);
+    assert.equal((await handlers.get('getConfig')()).navigationRevision, navigation.revision);
+    assert.ok(messages.some(message => message.name === 'bank-navigation'));
     const closedBeforeQuit = closedSerial;
     app.quit();
     assert.equal(shutdowns, 1);
     assert.equal(closedSerial, closedBeforeQuit);
     serial.emit('data', 'tick');
-    assert.equal(played.length, 3, 'shortcuts must stop during shutdown');
+    assert.equal(played.length, 4, 'shortcuts must stop during shutdown');
     await waitFor(() => quitCalls === 2);
     assert.equal(closedSerial, closedBeforeQuit + 1);
     assert.equal(shutdowns, 1);

@@ -1,6 +1,6 @@
 # Keystroker working rules
 
-- Preserve the nine-cue workflow, existing Calrec Ember+ protocol behavior, USB GPIO operation, tray operation, application ID and user-data location unless the user explicitly requests a change.
+- Preserve the four nine-button Cue banks and four nine-button Shotbox banks, existing Calrec Ember+ protocol behavior, USB GPIO operation, tray operation, application ID and user-data location unless the user explicitly requests a change. Cues share one selection; Shotboxes execute immediately and have an independent last-triggered selection and feedback.
 - For every completed release, update the application version in package.json and package-lock.json, the changelog, and relevant setup/build documentation. Use the requested version; otherwise use a patch increment for fixes and polish.
 - Run the relevant automated tests, Electron UI checks and packaged-runtime smoke checks. Report actual results, limitations, unresolved issues and any checks that still require remote hardware.
 - Commit each verified version and push it to the configured GitHub repository. The user has authorized release commits and pushes. Stage only relevant source, tests and documentation; exclude user-supplied reference PDFs, generated packages, local configuration and diagnostic logs. Do not force-push.
@@ -8,4 +8,5 @@
 - Build installers, standalone/self-extracting EXEs, ZIP packages or other distributions only when the user specifically requests them. Do not run a default installer-producing electron-builder command.
 - Test all global-shortcut/shared-application combinations, single-key and modifier shortcuts, USB/Ember+ switching and existing communication behavior when these areas change.
 - Keep incoming mixer Trigger (GPO) and outgoing Feedback (GPI) terminology clear. Mode is authoritative; only its communication service may run. Feedback failures must not block selection or shortcut execution.
-- Cue buttons use the user-approved Clean style from 2.0.2. Appearance exposes only selected-button background and label text size (default 16px). Keep font family/weight, geometry, single shortcut pills and T:/F: badges fixed unless the user requests another style change.
+- Buttons use the approved 2.0.3 reference: fixed slate-blue/amber backgrounds, large centered label, plain shortcut, separator and two full Trigger from Mixer / Feedback to Mixer text lines. There is no Appearance tab or configurable styling. Keep the 630 × 665 logical-pixel window fixed, with no maximizing/fullscreen, unless the user requests a change.
+- Mixer mappings offer None or 1–80. Trigger assignments are unique across all buttons and Play; Feedback assignments are unique across both collections. Changing one collection must never clear or replace the other collection's selection or feedback. Tab navigation must never execute shortcuts or overwrite unsaved forms.

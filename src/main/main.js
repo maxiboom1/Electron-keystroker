@@ -16,6 +16,8 @@ const broadcast = (channel, data) => BrowserWindow.getAllWindows().forEach(windo
     if (!window.isDestroyed()) window.webContents.send(channel, data);
 });
 cueController.on('selection', selection => broadcast('cue-selection', selection));
+cueController.on('bank-navigation', bank => broadcast('bank-navigation', bank));
+cueController.on('button-activity', activity => broadcast('button-activity', activity));
 cueController.on('diagnostic', message => {
     console.warn(message);
     broadcast('cue-diagnostic', message);
@@ -88,7 +90,8 @@ ipcMain.handle('appClose', async (event) => {
     return;
 });
 
-ipcMain.handle('getConfig', async () => ({ ...appConfig.getConfig(), appVersion: app.getVersion() }));
+ipcMain.handle('getConfig', async () => ({ ...appConfig.getConfig(), appVersion: app.getVersion(),
+    stateRevision: cueController.stateRevision, navigationRevision: cueController.navigationRevision }));
 ipcMain.handle('getCalrecStatus', async () => calrecService.getStatus());
 ipcMain.handle('getCommunicationStatus', async () => cueController.getCommunicationStatus());
 
@@ -97,11 +100,14 @@ ipcMain.handle('getCueByNumber', async (event, number) => { return appConfig.get
 ipcMain.handle('modifyCue', async (event, cue, number) => cueController.updateCue(cue, number));
 
 ipcMain.handle('setCueToActive', async (event, number) => cueController.select(number));
+ipcMain.handle('getShotboxByNumber', async (_event, number) => appConfig.getShotboxByNumber(number));
+ipcMain.handle('modifyShotbox', async (_event, shotbox, number) => cueController.updateShotbox(shotbox, number));
+ipcMain.handle('triggerShotbox', async (_event, number) => cueController.triggerShotbox(number));
+ipcMain.handle('setActiveBank', async (_event, bank) => cueController.navigate(bank));
 
 ipcMain.handle('setConfig', async (event, config) => { 
     
-    await cueController.updateConfig(config);
-    return;
+    return cueController.updateConfig(config);
 });
 
 ipcMain.handle('downloadControllerDriver', async () => {

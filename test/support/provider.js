@@ -21,6 +21,7 @@ class Provider {
         this.held = [];
         this.requests = [];
         this.mode = 'auto';
+        this.behavior = null;
         this.keepalive = true;
         this.silent = false;
         this.sessions = 0;
@@ -49,8 +50,9 @@ class Provider {
                 if (node.contents.connections) {
                     const write = { path: node.path, connections: Object.values(node.contents.connections), peer };
                     this.writes.push(write);
-                    if (this.mode === 'hold') this.held.push(write);
-                    else this.complete(write, this.mode === 'locked');
+                    const mode = this.behavior ? this.behavior(write) : this.mode;
+                    if (mode === 'hold') this.held.push(write);
+                    else this.complete(write, mode === 'locked');
                 }
             }
             for (const node of nodes.filter(n => n.contents.type === 'COMMAND' && n.contents.number === 32)) {

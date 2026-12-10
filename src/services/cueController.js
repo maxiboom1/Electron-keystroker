@@ -1,6 +1,7 @@
 'use strict';
 
 const { EventEmitter } = require('events');
+const { BUTTON_COUNT, bankFor, buttonNumber } = require('./buttonLayout');
 
 class CueController extends EventEmitter {
     constructor(config, calrec, execute, serial = null) {
@@ -12,6 +13,8 @@ class CueController extends EventEmitter {
         this.usbConnection = 'disconnected';
         this.calrecStatus = calrec.getStatus?.() || { connection: 'disabled', feedback: 'inactive' };
         this.gpoStates = new Map();
+        this.stateRevision = 0;
+        this.navigationRevision = 0;
         this.settingsQueue = Promise.resolve();
         calrec.on('gpo-changes', changes => this.handleGpos(changes));
         calrec.on('status', status => {
@@ -32,8 +35,39 @@ class CueController extends EventEmitter {
 
     refreshFeedback() {
         if (this.config.mode !== 'calrec') return;
-        const assigned = Object.values(this.config.cues).map(cue => cue.feedbackGpi).filter(n => n !== null);
-        this.calrec.setFeedback(assigned, this.config.getActiveCue()?.feedbackGpi ?? null);
+        const group = kind => ({ gpis: Object.values(this.config[kind === 'cue' ? 'cues' : 'shotboxes'])
+            .map(button => button.feedbackGpi).filter(n => n !== null),
+            selectedGpi: this.config.getActiveButton(kind)?.feedbackGpi ?? null });
+        this.calrec.setFeedback({ cues: group('cue'), shotboxes: group('shotbox') });
+    }
+
+    snapshot(source) {
+        return { cues: this.config.cues, shotboxes: this.config.shotboxes, activeBank: { ...this.config.activeBank },
+            stateRevision: this.stateRevision, source };
+    }
+
+    publishSelection(source) { this.stateRevision++; this.emit('selection', this.snapshot(source)); }
+
+    navigate(bank, source = 'mouse') {
+        if (this.stopping) throw new Error('Keystroker is closing.');
+        this.config.setActiveBank(bank);
+        const navigation = { ...this.config.activeBank, source, revision: ++this.navigationRevision };
+        this.emit('bank-navigation', navigation);
+        return navigation;
+    }
+
+    activity(kind, number, source, action) {
+        this.emit('button-activity', { kind, number: buttonNumber(number), source, action });
+        if (this.config.followExternalTriggers && ['calrec', 'usb'].includes(source)) {
+            try { this.navigate(bankFor(kind, number), source); }
+            catch (error) { this.emit('diagnostic', `Could not save the displayed bank: ${error.message}`); }
+        }
+    }
+
+    canAct(source) {
+        return !this.stopping && !(source === 'usb' && this.config.mode !== 'usb') &&
+            !(source === 'calrec' && this.config.mode !== 'calrec') &&
+            !(this.switching && ['usb', 'calrec'].includes(source));
     }
 
     async start() {
@@ -81,23 +115,48 @@ class CueController extends EventEmitter {
         if (this.stopping) throw new Error('Keystroker is closing.');
         const changed = this.config.setCueToActive(number);
         if (changed) {
-            this.emit('selection', { cues: this.config.cues, source });
+            this.publishSelection(source);
             this.refreshFeedback();
         }
-        return { cues: this.config.cues };
+        this.activity('cue', number, source, 'select');
+        return this.snapshot(source);
     }
 
     play(source = 'calrec') {
-        if (this.stopping || this.switching || (source === 'usb' && this.config.mode !== 'usb') ||
-            (source === 'calrec' && this.config.mode !== 'calrec')) return false;
+        if (!this.canAct(source)) return false;
         const cue = this.config.getActiveCue();
         if (!cue) { this.emit('diagnostic', 'Play ignored: select a cue first.'); return false; }
+        if (!cue.keyTap?.key) { this.emit('diagnostic', `Play ignored: ${cue.name} has no shortcut configured.`); return false; }
+        this.activity('cue', this.config.getActiveNumber('cue'), source, 'play');
         try {
             this.execute(cue);
             this.emit('played', { source, name: cue.name });
             return true;
         } catch (error) {
             this.emit('diagnostic', `Could not play ${cue.name}: ${error.message}`);
+            return false;
+        }
+    }
+
+    triggerShotbox(number, source = 'mouse') {
+        if (!this.canAct(source)) return false;
+        const shotbox = this.config.getShotboxByNumber(number);
+        if (!shotbox.keyTap?.key) {
+            this.emit('diagnostic', `Shotbox ignored: ${shotbox.name} has no shortcut configured.`);
+            return false;
+        }
+        // This is a last-requested tally, not confirmation that a clip is playing.
+        if (this.config.setActiveButton('shotbox', number)) {
+            this.publishSelection(source);
+            this.refreshFeedback();
+        }
+        this.activity('shotbox', number, source, 'trigger');
+        try {
+            this.execute(shotbox);
+            this.emit('played', { source, kind: 'shotbox', number: Number(number), name: shotbox.name });
+            return true;
+        } catch (error) {
+            this.emit('diagnostic', `Could not trigger ${shotbox.name}: ${error.message}`);
             return false;
         }
     }
@@ -125,11 +184,19 @@ class CueController extends EventEmitter {
         const rising = new Set(edges.filter(change => change.active).map(change => change.gpo));
         try {
             // Lowest cue number wins a simultaneous tie; packets are processed in receive order.
-            for (let number = 1; number <= 9; number++) {
+            for (let number = 1; number <= BUTTON_COUNT; number++) {
                 if (rising.has(this.config.cues[`cue${number}`].calrecGpo)) { this.select(number, 'calrec'); break; }
             }
-            for (const edge of edges) if (edge.gpo === this.config.calrec.playGpo) {
-                if (edge.active) this.play('calrec'); else this.stop();
+            for (const edge of edges) {
+                if (edge.gpo === this.config.calrec.playGpo) {
+                    if (edge.active) this.play('calrec'); else this.stop();
+                } else if (edge.active) {
+                    const index = Object.values(this.config.shotboxes).findIndex(button => button.calrecGpo === edge.gpo);
+                    if (index >= 0) {
+                        try { this.triggerShotbox(index + 1, 'calrec'); }
+                        catch (error) { this.emit('diagnostic', error.message); }
+                    }
+                }
             }
         } catch (error) { this.emit('diagnostic', error.message); }
     }
@@ -146,15 +213,29 @@ class CueController extends EventEmitter {
     updateCue(cue, number) {
         return this.enqueueSettings(() => {
             this.config.modifyCue(cue, number);
-            this.emit('selection', { cues: this.config.cues, source: 'configuration' });
+            this.publishSelection('configuration');
+            this.refreshFeedback();
+        });
+    }
+
+    updateShotbox(shotbox, number) {
+        return this.enqueueSettings(() => {
+            this.config.modifyShotbox(shotbox, number);
+            this.publishSelection('configuration');
             this.refreshFeedback();
         });
     }
 
     updateConfig(config) {
         return this.enqueueSettings(async () => {
+            const previous = this.config.getConfig();
             this.config.setConfig(config);
-            await this.applyCommunications();
+            const current = this.config.getConfig();
+            if (previous.mode !== current.mode || previous.serialPort !== current.serialPort ||
+                previous.calrec.host !== current.calrec.host || previous.calrec.port !== current.calrec.port) {
+                await this.applyCommunications();
+            } else this.refreshFeedback();
+            return this.config.getConfig();
         });
     }
 }

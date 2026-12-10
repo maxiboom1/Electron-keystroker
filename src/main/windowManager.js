@@ -7,9 +7,11 @@ function createWindow() {
 
     let win = new BrowserWindow({
         width: 630,
-        height: 740,
+        height: 665,
         icon: path.join(app.getAppPath(), 'src', 'assets', 'favicon.ico'),
-        resizable: true,
+        resizable: false,
+        maximizable: false,
+        fullscreenable: false,
         webPreferences: {
             nodeIntegration: true,
             contextIsolation: false,

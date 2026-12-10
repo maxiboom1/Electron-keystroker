@@ -6,7 +6,10 @@
     background-color: rgb(22, 22, 22);
     color: white;
     padding: 2px;
-    margin-bottom: 15px;
+    margin-bottom: 0;
+    height: 28px;
+    align-items: center;
+    font: 16px serif;
     position: sticky; /* Makes the menu sticky */
     top: 0; /* Sticks to the top of the viewport */
     z-index: 1000; /* Ensures the menu stays above other content */

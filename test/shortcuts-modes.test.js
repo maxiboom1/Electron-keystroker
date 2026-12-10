@@ -30,12 +30,12 @@ test('recorder recognizes single keys, four modifiers, shifted punctuation and n
 });
 
 for (const mode of ['usb', 'calrec']) for (const allowGlobals of [false, true]) for (const shared of [false, true]) {
-    test(`${mode}: global=${allowGlobals}, shared=${shared} resolves Play and Stop targets and preserves individual names`, () => {
+    test(`${mode}: global=${allowGlobals}, shared=${shared} resolves Cue, Shotbox and Stop targets and preserves individual names`, () => {
         const config = new AppConfig();
         config.setConfig({ mode, allowGlobals, sharedApplication: { enabled: shared, application: 'Shared.exe' },
             calrec: { playGpo: 20, stopOnFaderClose: true, stopShortcut: { key: 's', modifiers: [] }, stopApplication: 'Stop.exe' } });
         const focused = [], sent = [];
-        const windows = ['Cue', 'Shared', 'Stop'].map(name => ({ path: `C:\\Apps\\${name}.exe`,
+        const windows = ['Cue', 'Shot', 'Shared', 'Stop'].map(name => ({ path: `C:\\Apps\\${name}.exe`,
             getTitle: () => `${name} window`, isVisible: () => true, restore() {}, bringToTop: () => focused.push(name) }));
         const execute = createShortcutExecutor(config, { keyTap: (...args) => sent.push(args) }, { getWindows: () => windows });
         const calrec = new EventEmitter(); calrec.setFeedback = () => {}; calrec.configure = async () => {};
@@ -43,9 +43,16 @@ for (const mode of ['usb', 'calrec']) for (const allowGlobals of [false, true]) 
         config.modifyCue({ ...config.getCueByNumber(1), app: 'cue.EXE', keyTap: { key: 'p', modifiers: ['control', 'alt', 'shift'] } }, 1);
         controller.select(1); controller.play(mode === 'usb' ? 'usb' : 'calrec');
         if (mode === 'calrec') controller.handleGpos([{ gpo: 20, active: false }]);
-        assert.deepEqual(focused, allowGlobals ? [] : mode === 'usb' ? [shared ? 'Shared' : 'Cue'] : shared ? ['Shared', 'Shared'] : ['Cue', 'Stop']);
-        assert.equal(sent.length, mode === 'usb' ? 1 : 2);
+        config.modifyShotbox({ ...config.getShotboxByNumber(36), app: 'shot.EXE', keyTap: { key: 'f24', modifiers: ['control', 'alt', 'shift', 'command'] } }, 36);
+        controller.triggerShotbox(36);
+        const expectedFocus = mode === 'usb' ? [shared ? 'Shared' : 'Cue'] : shared ? ['Shared', 'Shared'] : ['Cue', 'Stop'];
+        expectedFocus.push(shared ? 'Shared' : 'Shot');
+        assert.deepEqual(focused, allowGlobals ? [] : expectedFocus);
+        assert.equal(sent.length, mode === 'usb' ? 2 : 3);
         assert.deepEqual(sent[0], ['p', ['control', 'alt', 'shift']]);
+        assert.deepEqual(sent.at(-1), ['f24', ['control', 'alt', 'shift', 'command']]);
+        assert.equal(config.getActiveNumber('cue'), 1);
+        assert.equal(config.getActiveNumber('shotbox'), 36);
         assert.equal(config.getCueByNumber(1).app, 'cue.EXE');
         assert.equal(config.calrec.stopApplication, 'Stop.exe');
     });
@@ -95,6 +102,7 @@ test('Play and Stop errors remain diagnostics without clearing selection or feed
     const config = new AppConfig();
     config.setConfig({ mode: 'calrec', allowGlobals: true, calrec: { playGpo: 20, stopOnFaderClose: true, stopShortcut: { key: 's' } } });
     const calrec = new EventEmitter(); calrec.setFeedback = () => {};
+    config.modifyCue({ ...config.getCueByNumber(1), keyTap: { key: 'p' } }, 1);
     const controller = new CueController(config, calrec, () => { throw new Error('window unavailable'); });
     const diagnostics = []; controller.on('diagnostic', message => diagnostics.push(message));
     controller.handleGpos([{ gpo: 20, active: true }]);
@@ -117,7 +125,7 @@ test('2.0.0 migrates to Calrec mode; all new settings round-trip without prematu
         assert.equal(config.mode, 'calrec'); assert.equal(config.calrec.stopOnFaderClose, false);
         assert.equal(fs.readFileSync(file, 'utf8'), content);
         assert.equal(config.getActiveCue().name, 'Saved');
-        assert.deepEqual(config.getActiveCue().keyTap, old.cues.cue1.keyTap);
+        assert.deepEqual(config.getActiveCue().keyTap, normalizeShortcut(old.cues.cue1.keyTap));
         config.setConfig({ allowGlobals: true, sharedApplication: { enabled: true, application: 'shared.exe' },
             calrec: { stopOnFaderClose: true, stopShortcut: { key: 'f24', modifiers: ['control', 'alt', 'shift', 'command'] }, stopApplication: 'stop.exe' } });
         config.setConfig({ mode: 'usb' });
@@ -150,9 +158,9 @@ test('Stop configuration validates effective applications and invalid saves roll
 test('Stop sends once on an actual falling edge, including after an initially ON baseline, and keeps feedback', () => {
     const config = new AppConfig();
     config.setConfig({ mode: 'calrec', allowGlobals: true, calrec: { playGpo: 20, stopOnFaderClose: true, stopShortcut: { key: 's' } } });
-    config.modifyCue({ ...config.getCueByNumber(1), feedbackGpi: 1, calrecGpo: 1 }, 1);
+    config.modifyCue({ ...config.getCueByNumber(1), keyTap: { key: 'p' }, feedbackGpi: 1, calrecGpo: 1 }, 1);
     const calrec = new EventEmitter(); let feedback;
-    calrec.setFeedback = (_assigned, active) => { feedback = active; };
+    calrec.setFeedback = groups => { feedback = groups.cues.selectedGpi; };
     const actions = []; const controller = new CueController(config, calrec, cue => actions.push(cue.name));
     controller.select(1);
     controller.handleGpos([{ gpo: 20, active: true, initial: true }]);
@@ -160,7 +168,7 @@ test('Stop sends once on an actual falling edge, including after an initially ON
     controller.handleGpos([{ gpo: 20, active: false }, { gpo: 20, active: false }]);
     assert.deepEqual(actions, ['Stop']);
     controller.handleGpos([{ gpo: 20, active: true }, { gpo: 20, active: true }, { gpo: 20, active: false }]);
-    assert.deepEqual(actions, ['Stop', 'My custom name', 'Stop']);
+    assert.deepEqual(actions, ['Stop', 'Cue 1', 'Stop']);
     assert.equal(config.getActiveCue().feedbackGpi, 1); assert.equal(feedback, 1);
     calrec.emit('status', { connection: 'reconnecting' });
     calrec.emit('status', { connection: 'connected', feedback: 'warning' });
@@ -178,7 +186,7 @@ test('USB/Ember+ switching cleans feedback, preserves mappings and ignores inact
     const config = new AppConfig();
     config.setConfig({ mode: 'usb', allowGlobals: true, calrec: { host: '127.0.0.1', port: provider.port,
         playGpo: 20, stopOnFaderClose: true, stopShortcut: { key: 's' } } });
-    for (let n = 1; n <= 2; n++) config.modifyCue({ ...config.getCueByNumber(n), calrecGpo: n, feedbackGpi: n }, n);
+    for (let n = 1; n <= 2; n++) config.modifyCue({ ...config.getCueByNumber(n), keyTap: { key: 'p' }, calrecGpo: n, feedbackGpi: n }, n);
     config.setCueToActive(1);
     const serial = new EventEmitter();
     serial.connect = port => { serial.active = true; serial.port = port; serial.emit('connecting'); };

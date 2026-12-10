@@ -2,12 +2,14 @@
  
 ## Application overview
 
-Keystroker runs on the playout PC and holds nine selectable cues. Each cue stores a label, application and shortcut. A USB GPIO Box or Calrec Ember+ Play Trigger executes the selected cue's shortcut; the communication mode is selected in General settings.
+Keystroker runs on the playout PC with four Cue banks and four Shotbox banks, each holding nine buttons (72 total). Cues share one selection across all banks. A USB GPIO Box or Calrec Ember+ Play Trigger executes that cue's shortcut. Shotbox clicks and mixer Triggers execute their own shortcuts immediately, independently of the selected cue.
 
-Calrec cue Triggers select cues, and Feedback signals identify the selected cue on the mixer. Optional Stop on fader close sends a separate shortcut when the Play Trigger turns OFF. Global shortcuts bypass application focusing; the shared application setting can instead focus the same application for every cue and Stop.
+Calrec Trigger and Feedback mappings offer None or 1–80. Feedback independently identifies the selected Cue and last-triggered Shotbox, so two assigned GPIs may remain ON together. Optional Stop on fader close applies only to the Play Trigger's falling edge. Global shortcuts bypass application focusing; the shared application setting applies to Cues, Shotboxes and Stop.
+
+The approved button design is fixed, with no Appearance settings. The window is 630 × 665 Windows logical pixels with resizing, maximizing and fullscreen disabled. General settings include optional tab following for external triggers, initially disabled. Changing tabs never selects or executes a button. See the [2.0.3 setup and remote acceptance checklist](docs/2.0.3-UI-and-Setup.md).
 
 Click a shortcut field and press a single key or a key with Ctrl, Alt, Shift and/or Win. Up to all four modifiers are supported. Application entries accept executable names from Task Manager (such as `vlc.exe`) and existing window-title matches.
-Cue data struct:
+Cue data (`cue1`–`cue36`) and Shotbox data (`shotbox1`–`shotbox36`) share this structure. New slots have `keyTap: null` until configured:
 ```
 cues:{
     cue1:{
@@ -16,10 +18,7 @@ cues:{
         "name": "",
         "calrecGpo": null,
         "feedbackGpi": null,
-        "keyTap": {
-        "key": "",
-        "modifiers": []
-        }
+        "keyTap": null
     },
 
 }
@@ -28,7 +27,7 @@ cues:{
 AppConfig cue methods:
 
 ```
-// Provides cues, mode, targeting, serial, Calrec and appearance settings for the UI.
+// Provides both button collections, current bank, follow option, mode, targeting, serial and Calrec settings.
 getConfig(){}
 
 // Return cues.cue${number} for front page - when user enter config of cue.
@@ -43,10 +42,30 @@ async setCueToActive(number){}
 // Modify cue. expected cue incoming without "active" prop. Triggered when user saves edited cue on UI config page.
 async modifyCue(cue, number)
 
+// Shotboxes have separate access/editing methods and an independent active button.
+getShotboxByNumber(number)
+modifyShotbox(shotbox, number)
+
+// Main controller actions; neither bank navigation nor button editing executes shortcuts.
+triggerShotbox(number, source)
+navigate({ kind: 'cue' | 'shotbox', bank: 1 | 2 | 3 | 4 })
+
 ```
 
 
 ## Change-log:
+
+### 2.0.3
+
+- Added four Cue banks and four independent instant-play Shotbox banks, with nine buttons each. Cue selection and Play remain global across the four Cue banks.
+- Expanded Trigger/Feedback mappings to None or 1–80, validating assignments across all 72 buttons and the separate Play Trigger.
+- Added independent sustained Cue and Shotbox feedback, serialized acknowledgements, separate retry lanes and cleanup for both groups.
+- Applied the approved slate-blue/amber button design with a large label, plain shortcut, separator and full Trigger/Feedback text lines. Removed Appearance settings and fixed the window at 630 × 665 logical pixels.
+- Added optional external-trigger tab following, default off, with deferred navigation during editing and protection against stale state/navigation responses.
+- Preserved existing cues in Cues 1, application targets, shortcuts, USB/Calrec behavior, Play/Stop, tray operation and the user-data location. New slots are safely unconfigured.
+- Verified Windows unpacked-only output; dist retains only the current win-unpacked folder.
+
+See [2.0.3 setup and remote acceptance checks](docs/2.0.3-UI-and-Setup.md) and [verification results](docs/2.0.3-Verification.md).
 
 ### 2.0.2
 

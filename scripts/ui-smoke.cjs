@@ -1,63 +1,76 @@
 'use strict';
-const { app, BrowserWindow, ipcMain } = require('electron');
+const { app, BrowserWindow, ipcMain, screen } = require('electron');
 const assert = require('assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { AppConfig } = require('../src/services/appConfig');
-const { CalrecService } = require('../src/services/calrecService');
-const { CueController } = require('../src/services/cueController');
 const { EventEmitter } = require('events');
 const { Provider, waitFor, fastTiming } = require('../test/support/provider');
+const rendererArchive = process.argv[2] ? path.resolve(process.argv[2]) : null;
+const runtimeRequire = rendererArchive ? require('module').createRequire(path.join(rendererArchive, 'package.json')) : require;
+const { AppConfig } = runtimeRequire(rendererArchive ? './src/services/appConfig' : '../src/services/appConfig');
+const { CalrecService } = runtimeRequire(rendererArchive ? './src/services/calrecService' : '../src/services/calrecService');
+const { CueController } = runtimeRequire(rendererArchive ? './src/services/cueController' : '../src/services/cueController');
 app.setPath('userData', fs.mkdtempSync(path.join(os.tmpdir(), 'keystroker-ui-')));
 app.commandLine.appendSwitch('disable-gpu');
+if (process.env.KEYSTROKER_UI_SCALE) app.commandLine.appendSwitch('force-device-scale-factor', process.env.KEYSTROKER_UI_SCALE);
 app.on('window-all-closed', () => {});
 const version = require('../package.json').version;
-const rendererArchive = process.argv[2] ? path.resolve(process.argv[2]) : null;
-const output = path.resolve(__dirname, '../out', `${version}-smoke`, rendererArchive ? 'packaged-ui' : '.');
+const output = path.resolve(__dirname, '../out', `${version}-smoke`, rendererArchive ? 'packaged-ui' : '.',
+    process.env.KEYSTROKER_UI_SCALE ? `scale-${process.env.KEYSTROKER_UI_SCALE}` : '.');
 fs.mkdirSync(output, { recursive: true });
 let provider, service, win;
 
 app.whenReady().then(async () => {
-    // Loading bindings under the real Electron ABI must succeed; never send keys.
-    require('robotjs'); require('node-window-manager'); require('serialport');
+    for (const name of ['robotjs', 'node-window-manager', 'serialport']) runtimeRequire(name);
     provider = await new Provider().start();
+    provider.inputs.set(74, true); // An unassigned mixer GPI must survive every test and cleanup.
+    provider.outputs.set(79, true); provider.outputs.set(78, true); // Held Play and Shotbox at startup.
     service = new CalrecService({ ...fastTiming, heartbeat: 10000 });
     const config = new AppConfig();
-    config.setConfig({ mode: 'calrec', calrec: { host: '127.0.0.1', port: provider.port, playGpo: 20,
+    config.setConfig({ mode: 'calrec', calrec: { host: '127.0.0.1', port: provider.port, playGpo: 80,
         stopOnFaderClose: true, stopShortcut: { key: 's', modifiers: ['control'] }, stopApplication: 'vlc.exe' } });
-    for (let n = 1; n <= 2; n++) config.modifyCue({ ...config.getCueByNumber(n), name: `Clip ${n}`, app: 'vlc.exe',
-        keyTap: { key: 'space', modifiers: [] }, calrecGpo: n, feedbackGpi: n }, n);
-    config.setCueToActive(1);
+    const names = ['News Intro', 'Weather', 'Sports', 'Interview', 'Music Bed', 'Commercial', 'Traffic', 'Closing', 'Emergency'];
+    for (let n = 1; n <= 36; n++) {
+        config.modifyCue({ ...config.getCueByNumber(n), name: names[n - 1] || `Cue ${n}`, app: 'vlc.exe',
+            keyTap: { key: n <= 9 ? String(n) : 'p', modifiers: ['control'] }, calrecGpo: n, feedbackGpi: n }, n);
+        config.modifyShotbox({ ...config.getShotboxByNumber(n), name: `Shot ${n}`, app: 'shotplayer.exe',
+            keyTap: { key: 'f1', modifiers: ['alt'] }, calrecGpo: n === 36 ? 79 : n + 36, feedbackGpi: n === 36 ? 80 : n + 36 }, n);
+    }
+    config.setCueToActive(2); config.setActiveButton('shotbox', 36);
     const played = [];
     const serial = new EventEmitter();
-    serial.connect = () => serial.emit('connected');
-    serial.closeConnection = () => serial.emit('disconnected');
-    const controller = new CueController(config, service, cue => played.push(cue.name), serial);
-    ipcMain.handle('getConfig', () => ({ ...config.getConfig(), appVersion: require('../package.json').version }));
-    ipcMain.handle('getCalrecStatus', () => service.getStatus());
-    ipcMain.handle('getCommunicationStatus', () => controller.getCommunicationStatus());
-    ipcMain.handle('getCueByNumber', (_event, number) => config.getCueByNumber(number));
-    ipcMain.handle('setCueToActive', (_event, number) => controller.select(number));
-    ipcMain.handle('modifyCue', (_event, cue, number) => controller.updateCue(cue, number));
-    ipcMain.handle('setConfig', (_event, next) => controller.updateConfig(next));
+    serial.connect = () => serial.emit('connected'); serial.closeConnection = () => serial.emit('disconnected');
+    const controller = new CueController(config, service, button => played.push(button.name), serial);
+    const handlers = {
+        getConfig: () => ({ ...config.getConfig(), appVersion: version, stateRevision: controller.stateRevision,
+            navigationRevision: controller.navigationRevision }), getCalrecStatus: () => service.getStatus(),
+        getCommunicationStatus: () => controller.getCommunicationStatus(),
+        getCueByNumber: (_event, n) => config.getCueByNumber(n), modifyCue: (_event, button, n) => controller.updateCue(button, n),
+        setCueToActive: (_event, n) => controller.select(n), getShotboxByNumber: (_event, n) => config.getShotboxByNumber(n),
+        modifyShotbox: (_event, button, n) => controller.updateShotbox(button, n), triggerShotbox: (_event, n) => controller.triggerShotbox(n),
+        setActiveBank: (_event, bank) => controller.navigate(bank), setConfig: (_event, next) => controller.updateConfig(next)
+    };
+    for (const [name, handler] of Object.entries(handlers)) ipcMain.handle(name, handler);
     const send = (channel, data) => { if (win && !win.isDestroyed()) win.webContents.send(channel, data); };
     controller.on('selection', data => send('cue-selection', data));
+    controller.on('bank-navigation', data => send('bank-navigation', data));
     controller.on('communication-status', data => send('communication-status', data));
     controller.on('diagnostic', message => send('cue-diagnostic', message));
     service.on('status', status => send('calrec-status', status));
-    const frameProbe = new BrowserWindow({ width: 630, height: 740, show: false });
-    const [contentWidth, contentHeight] = frameProbe.getContentSize();
-    win = new BrowserWindow({ width: contentWidth, height: contentHeight, useContentSize: true, show: false,
+    const frameProbe = new BrowserWindow({ width: 630, height: 665, resizable: false, maximizable: false, fullscreenable: false, show: false });
+    const [contentWidth, contentHeight] = frameProbe.getContentSize(); frameProbe.destroy();
+    win = new BrowserWindow({ width: contentWidth, height: contentHeight, useContentSize: true,
+        resizable: false, maximizable: false, fullscreenable: false, show: false,
         webPreferences: { nodeIntegration: true, contextIsolation: false, backgroundThrottling: false, offscreen: true } });
-    frameProbe.destroy();
     const errors = [];
     win.webContents.on('render-process-gone', (_event, details) => errors.push(details.reason));
+    win.webContents.on('console-message', (_event, level, message) => { if (level === 3) errors.push(message); });
     await win.loadFile(path.join(rendererArchive || path.resolve(__dirname, '..'), 'src/renderer/index.html'));
-    win.webContents.setZoomFactor(0.8);
+    win.webContents.setZoomFactor(.8);
     await controller.start();
     const js = source => win.webContents.executeJavaScript(source);
-    await js("const style = document.createElement('style'); style.textContent = '* { transition: none !important; animation: none !important; }'; document.head.append(style)");
+    const ui = expression => js(`require('./js/config.js').${expression}`);
     const expect = async (source, label) => {
         const deadline = Date.now() + 4000;
         while (!(await js(source))) {
@@ -66,180 +79,202 @@ app.whenReady().then(async () => {
         }
     };
     const capture = async name => {
-        await new Promise(resolve => setTimeout(resolve, 100));
+        await js("document.getElementById('notification').classList.add('hidden')");
+        await new Promise(resolve => setTimeout(resolve, 80));
         fs.writeFileSync(path.join(output, `${name}.png`), (await win.webContents.capturePage()).toPNG());
     };
-    await expect("document.getElementById('communication-dot').dataset.color === 'green'", 'connection status');
-    await expect(`document.getElementById('app-version').textContent.includes(${JSON.stringify(version)})`, 'dynamic version');
+    const record = (id, event) => js(`(() => {const input=document.getElementById(${JSON.stringify(id)});input.focus();input.click();
+        return input.dispatchEvent(new KeyboardEvent('keydown',${JSON.stringify({ bubbles: true, cancelable: true, ...event })}));})()`);
+    const external = async changes => {
+        provider.output(changes);
+        await waitFor(() => changes.every(([target, active]) => service.outputs.states.get(target) === active));
+    };
+    await expect("document.getElementById('communication-dot').dataset.color === 'green'", 'connected footer');
+    await waitFor(() => service.status.feedback === 'synced');
+    await js("const style=document.createElement('style');style.textContent='*{transition:none!important;animation:none!important}';document.head.append(style)");
+    assert.equal(played.length, 0, 'startup cannot replay held GPOs');
+    assert.equal(provider.inputs.get(1), true); assert.equal(provider.inputs.get(79), true);
+    assert.equal(await js("document.querySelectorAll('#bank-tabs [role=tab]').length"), 8);
     assert.equal(await js("document.querySelectorAll('.button-palette .btn-square').length"), 9);
     assert.equal(await js("document.querySelectorAll('#communication-led').length"), 1);
-    assert.equal(await js("[...document.querySelectorAll('.calrec-mapping')].every(e => e.options.length === 21 && e.options[20].value === '20')"), true);
+    assert.equal(await js("document.getElementById('v-pills-appearance-tab')===null && document.querySelector('input[type=color]')===null"), true);
+    assert.equal(await js("[...document.querySelectorAll('.calrec-mapping')].every(e=>e.options.length===81&&e.options[80].value==='80')"), true);
+    assert.equal(await js(`document.getElementById('app-version').textContent.includes(${JSON.stringify(version)})`), true);
+    assert.equal(win.isResizable(), false); assert.equal(win.isMaximizable(), false);
     await capture('main');
-    await js("require('./js/config.js').showCueConfig(1)");
-    await js("document.getElementById('name').value = 'UNSAVED'; document.getElementById('cue-calrec-gpo').value = '7'");
-    provider.output([[1, true]]);
-    await expect("document.querySelector('[data-cue=\"2\"]').classList.contains('is-active-cue')", 'remote cue selection');
+
+    for (const kind of ['cue', 'shotbox']) for (let bank = 1; bank <= 4; bank++) {
+        await ui(`navigateBank(${JSON.stringify({ kind, bank })})`);
+        assert.deepEqual(await js("[...document.querySelectorAll('.btn-square')].map(b=>[b.dataset.kind,Number(b.dataset.number)])"),
+            Array.from({ length: 9 }, (_, i) => [kind, (bank - 1) * 9 + i + 1]));
+    }
+    assert.equal(played.length, 0, 'tab navigation must be inert');
+    await ui("navigateBank({kind:'cue',bank:1})");
+    await js("document.querySelector('[data-cue=\"3\"]').click()");
+    await waitFor(() => config.getActiveNumber('cue') === 3); assert.equal(played.length, 0);
+    await ui("navigateBank({kind:'shotbox',bank:1})");
+    await js("document.querySelector('[data-shotbox=\"1\"]').click()"); await waitFor(() => played.length === 1);
+    await js("document.querySelector('[data-shotbox=\"1\"]').click()"); await waitFor(() => played.length === 2);
+    assert.equal(config.getActiveNumber('cue'), 3);
+    await external([[35, true]]);
+    await expect("document.getElementById('bank-cue-4').classList.contains('has-selection')", 'hidden Cue bank marker');
+    assert.equal(await js("document.querySelector('.bank-tab[aria-selected=true]').id"), 'bank-shotbox-1');
+    await external([[79, false]]); await waitFor(() => played.length === 3);
+    await external([[79, false]]); assert.equal(played.length, 3);
+    await external([[79, true]]); await waitFor(() => played.length === 4);
+    await external([[79, true]]); assert.equal(played.length, 4);
+    await external([[79, false]]); await waitFor(() => played.length === 5);
+    assert.deepEqual(played, ['Shot 1', 'Shot 1', 'Stop', 'Cue 36', 'Stop']);
+
+    await ui('showAppConfig()');
+    await js("document.getElementById('follow-external-triggers').checked=true"); await ui('setAppConfig()');
+    await external([[0, true]]);
+    await expect("document.querySelector('.bank-tab[aria-selected=true]').id==='bank-cue-1'", 'follow hidden Cue');
+    await external([[78, false]]); await external([[78, true]]);
+    await expect("document.querySelector('.bank-tab[aria-selected=true]').id==='bank-shotbox-4'", 'follow Shotbox');
+    assert.equal(config.getActiveNumber('cue'), 1);
+    const beforeHeld = played.length;
+    await ui("navigateBank({kind:'cue',bank:2})"); await external([[78, true]]);
+    assert.equal(played.length, beforeHeld);
+    assert.equal(await js("document.querySelector('.bank-tab[aria-selected=true]').id"), 'bank-cue-2');
+    await external([[78, false]]); await external([[78, true]]);
+    await expect("document.querySelector('.bank-tab[aria-selected=true]').id==='bank-shotbox-4'", 'new edge follows again');
+
+    const beforeEdit = played.length;
+    await js("document.querySelector('[data-shotbox=\"36\"]').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))");
+    await expect("document.getElementById('cue-config-container').dataset.number==='36'&&!document.getElementById('cue-config-container').classList.contains('hidden')", 'Shotbox 36 editor');
+    assert.equal(played.length, beforeEdit, 'right-click must not trigger a Shotbox');
+    await js("document.getElementById('name').value='UNSAVED';document.getElementById('cue-calrec-gpo').value='37'");
+    await external([[9, true]]); await external([[37, true]]);
     assert.equal(await js("document.getElementById('name').value"), 'UNSAVED');
-    assert.equal(await js("document.getElementById('cue-calrec-gpo').value"), '7');
-    await capture('cue-editor');
-    // A duplicate assignment must keep the editor open and leave persisted mappings alone.
-    await js("document.getElementById('cue-calrec-gpo').value = '2'; require('./js/config.js').saveCueConfig()");
-    assert.equal(config.getCueByNumber(1).calrecGpo, 1);
-    assert.equal(await js("document.getElementById('cue-config-container').classList.contains('hidden')"), false);
+    assert.equal(await js("document.getElementById('cue-config-container').dataset.number"), '36');
+    assert.equal(await js("document.querySelector('.bank-tab[aria-selected=true]').id"), 'bank-shotbox-4');
+    await ui('saveCueConfig()');
+    assert.equal(config.getShotboxByNumber(36).calrecGpo, 79);
     assert.equal(await js("document.getElementById('notification-text').textContent.includes('already assigned')"), true);
-    await js("require('./js/config.js').showAppConfig()");
-    const originalPort = config.getSerialPort();
-    config.setConfig({ serialPort: 'COM27' });
-    await js("require('./js/config.js').fetchAppConfig(true)");
-    assert.equal(await js("document.getElementById('serial-port').value"), 'COM27');
-    config.setConfig({ serialPort: originalPort });
-    await js("require('./js/config.js').fetchAppConfig(true)");
-    await js("document.getElementById('v-pills-dom-tab').click()");
-    await expect("document.getElementById('mode-calrec').checked", 'saved communication settings');
-    await expect("document.getElementById('v-pills-dom').classList.contains('show')", 'communication tab visible');
-    await js("document.getElementById('notification').classList.add('hidden')");
-    await js("document.getElementById('calrec-host').value = '10.99.99.99'");
-    provider.output([[0, true]]);
-    await expect("document.querySelector('[data-cue=\"1\"]').classList.contains('is-active-cue')", 'selection while settings open');
-    assert.equal(await js("document.getElementById('calrec-host').value"), '10.99.99.99');
-    await js("document.getElementById('calrec-host').value = '127.0.0.1'");
-    await capture('communications');
-    await js("document.getElementById('calrec-play-gpo').value = '19'; require('./js/config.js').setAppConfig()");
-    assert.equal(config.calrec.playGpo, 19);
-    provider.output([[18, true]]); await waitFor(() => played.length === 1);
-    provider.output([[18, true]]);
-    provider.output([[18, false]]);
-    await waitFor(() => !service.outputs.states.get(18) && played.length === 2);
-    provider.output([[18, true]]); await waitFor(() => played.length === 3);
-    assert.deepEqual(played, ['Clip 1', 'Stop', 'Clip 1']);
-    await waitFor(() => service.status.feedback === 'synced');
-    assert.equal(provider.inputs.get(0), true); assert.equal(provider.inputs.get(1), false);
-    // Record keys through the actual renderer, without delivering any OS keystrokes.
-    await js("require('./js/config.js').showCueConfig(1)");
-    const record = async (id, event) => js(`(() => {const input=document.getElementById(${JSON.stringify(id)});input.focus();input.click();return input.dispatchEvent(new KeyboardEvent('keydown',${JSON.stringify({ bubbles: true, cancelable: true, ...event })}));})()`);
+    await js("document.getElementById('cue-calrec-gpo').value='79';document.getElementById('name').value='Shot 36'");
     await record('key', { code: 'KeyA', key: 'a' });
-    assert.equal(await js("document.getElementById('key').value"), 'A');
-    await js("require('./js/config.js').saveCueConfig()");
-    assert.deepEqual(config.getCueByNumber(1).keyTap, { key: 'a', modifiers: [] });
-    await js("require('./js/config.js').showCueConfig(1)");
+    await ui('saveCueConfig()');
+    await expect("document.querySelector('.bank-tab[aria-selected=true]').id==='bank-shotbox-1'", 'latest deferred bank after Save');
+    assert.deepEqual(config.getShotboxByNumber(36).keyTap, { key: 'a', modifiers: [] });
+    assert.equal(config.getShotboxByNumber(6).keyTap.key, 'f1', 'editing number 36 must not change number 6');
+    await ui('showShotboxConfig(36)');
     await record('key', { code: 'F24', key: 'F24', ctrlKey: true, altKey: true, shiftKey: true, metaKey: true });
-    assert.equal(await js("document.getElementById('key').value"), 'Ctrl+Alt+Shift+Win+F24');
     await record('key', { code: 'Pause', key: 'Pause' });
     assert.equal(await js("document.getElementById('key').value"), 'Ctrl+Alt+Shift+Win+F24');
-    await js("require('./js/config.js').saveCueConfig()");
-    assert.deepEqual(config.getCueByNumber(1).keyTap.modifiers, ['control', 'alt', 'shift', 'command']);
-    assert.equal(played.length, 3, 'shortcut recording must not execute shortcuts');
-    const combinations = [];
-    await js("require('./js/config.js').showAppConfig()");
+    await capture('shotbox-editor'); await ui('saveCueConfig()');
+    assert.deepEqual(config.getShotboxByNumber(36).keyTap.modifiers, ['control', 'alt', 'shift', 'command']);
+
+    await ui('showCueConfig(36)');
+    await record('key', { code: 'F24', key: 'F24', ctrlKey: true, altKey: true, shiftKey: true, metaKey: true });
+    await js("document.getElementById('name').value='A deliberately long cue label that needs ellipsis'");
+    await external([[1, true]]);
+    assert.equal(await js("document.getElementById('name').value"), 'A deliberately long cue label that needs ellipsis');
+    await capture('cue-editor'); await ui('saveCueConfig()');
+    assert.equal(config.getCueByNumber(36).keyTap.key, 'f24');
+    assert.equal(config.getCueByNumber(6).name, 'Commercial');
+    assert.equal(await js("document.querySelector('.bank-tab[aria-selected=true]').id"), 'bank-cue-1');
+
+    await ui('showAppConfig()'); await js("document.getElementById('v-pills-dom-tab').click()");
+    await expect("document.getElementById('v-pills-dom').classList.contains('show')", 'Communication pane');
+    await js("document.getElementById('calrec-host').value='10.99.99.99'");
+    await external([[0, false]]); await external([[0, true]]);
+    await external([[78, false]]); await external([[78, true]]);
+    assert.equal(await js("document.getElementById('calrec-host').value"), '10.99.99.99');
+    await ui('closeAppConfig()');
+    assert.equal(config.calrec.host, '127.0.0.1');
+    assert.equal(await js("document.querySelector('.bank-tab[aria-selected=true]').id"), 'bank-shotbox-4');
+    await ui('showAppConfig()');
+    await js("document.getElementById('follow-external-triggers').checked=false");
+    await external([[2, false]]); await external([[2, true]]);
+    await ui('setAppConfig()');
+    assert.equal(config.followExternalTriggers, false);
+    assert.equal(await js("document.querySelector('.bank-tab[aria-selected=true]').id"), 'bank-shotbox-4');
+    assert.deepEqual(config.activeBank, { kind: 'shotbox', bank: 4 });
+
+    await ui('showAppConfig()');
     await js("document.getElementById('mode-usb').checked=true;document.getElementById('mode-usb').dispatchEvent(new Event('change'))");
-    assert.equal(config.mode, 'calrec');
-    assert.equal(await js("document.getElementById('communication-label').textContent"), 'Calrec Mixer');
-    await js("require('./js/config.js').closeAppConfig()");
-    assert.equal(config.mode, 'calrec', 'Cancel must not change the running mode');
+    await ui('closeAppConfig()'); assert.equal(config.mode, 'calrec', 'Cancel cannot switch the live mode');
+    const combinations = [];
     for (const mode of ['usb', 'calrec']) for (const global of [false, true]) for (const shared of [false, true]) {
-        await js("require('./js/config.js').showAppConfig()");
-        await js(`(() => {document.getElementById('mode-${mode}').checked=true;document.getElementById('allow-globals').checked=${global};document.getElementById('shared-app-enabled').checked=${shared};document.getElementById('shared-app').value='shared.exe';document.getElementById('allow-globals').dispatchEvent(new Event('change'));})()`);
+        await ui('showAppConfig()');
+        await js(`document.getElementById('mode-${mode}').checked=true;document.getElementById('allow-globals').checked=${global};
+            document.getElementById('shared-app-enabled').checked=${shared};document.getElementById('shared-app').value='shared.exe';
+            document.getElementById('allow-globals').dispatchEvent(new Event('change'))`);
         assert.equal(await js("document.getElementById('shared-app-enabled').disabled"), global);
         assert.equal(await js("document.getElementById('shared-app').disabled"), global || !shared);
         assert.equal(await js("document.getElementById('stop-application-field').hidden"), global || shared);
         assert.equal(await js("document.getElementById('usb-settings').hidden"), mode === 'calrec');
         assert.equal(await js("document.getElementById('calrec-settings').hidden"), mode !== 'calrec');
-        await js("require('./js/config.js').setAppConfig()");
+        await ui('setAppConfig()');
         assert.equal(config.mode, mode); assert.equal(config.allowGlobals, global);
         assert.equal(config.sharedApplication.enabled, shared);
-        await js("require('./js/config.js').showCueConfig(1)");
-        assert.equal(await js("document.getElementById('cue-application-field').hidden"), global || shared);
-        assert.equal(await js("getComputedStyle(document.querySelector('.cue-signals')).display === 'none'"), mode === 'usb');
+        for (const kind of ['cue', 'shotbox']) {
+            await ui(`showButtonConfig('${kind}',36)`);
+            assert.equal(await js("document.getElementById('cue-application-field').hidden"), global || shared);
+            assert.equal(await js("getComputedStyle(document.getElementById('cue-calrec-gpo')).display!=='none'&&getComputedStyle(document.getElementById('cue-calrec-gpo').parentElement).display!=='none'"), mode === 'calrec');
+            await ui('closeCueConfig()');
+        }
+        assert.equal(await js("getComputedStyle(document.querySelector('.mixer-details')).visibility==='hidden'"), mode === 'usb');
         assert.equal(await js("document.getElementById('communication-label').textContent"), mode === 'usb' ? 'GPIO BOX' : 'Calrec Mixer');
-        assert.equal(config.getCueByNumber(1).app, 'vlc.exe');
+        assert.equal(config.getCueByNumber(36).app, 'vlc.exe'); assert.equal(config.getShotboxByNumber(36).app, 'shotplayer.exe');
         combinations.push({ mode, global, shared });
     }
     await controller.updateConfig({ mode: 'calrec', allowGlobals: false, sharedApplication: { enabled: false } });
-    await js("require('./js/config.js').fetchAppConfig();");
-    await js("require('./js/config.js').showAppConfig()");
+    await ui('fetchAppConfig()'); await ui('showAppConfig()');
+    await js("document.getElementById('v-pills-dom-tab').click()");
+    await expect("document.getElementById('v-pills-dom').classList.contains('show')", 'Stop recorder visible');
+    const beforeRecord = played.length;
     await record('stop-key', { code: 'KeyX', key: 'x', ctrlKey: true });
-    await js("require('./js/config.js').setAppConfig()");
-    assert.deepEqual(config.calrec.stopShortcut, { key: 'x', modifiers: ['control'] });
-    await js("require('./js/config.js').showCueConfig(1)");
-    await js("document.getElementById('notification').classList.add('hidden')");
-    await controller.updateCue({ ...config.getCueByNumber(3), name: 'MMMMMMMMMMMMMMM', calrecGpo: 20, feedbackGpi: 20 }, 3);
-    await capture('cue-editor');
-    const layout = await js(`(() => {
-        const footer=document.querySelector('footer').getBoundingClientRect();
-        return {mode:document.documentElement.dataset.mode,footer:footer.top,
-            buttons:[...document.querySelectorAll('.button-palette .btn-square')].map(button=>{
-                const r=button.getBoundingClientRect(),label=button.querySelector('.cue-label').getBoundingClientRect(),
-                    keys=button.querySelector('.modifier-container').getBoundingClientRect(),
-                    trigger=button.querySelector('.cue-trigger').getBoundingClientRect(),
-                    feedback=button.querySelector('.cue-feedback').getBoundingClientRect();
-                const inside=item=>item.left>=r.left-1&&item.right<=r.right+1&&item.top>=r.top-1&&item.bottom<=r.bottom+1;
-                return {number:button.dataset.cue,width:r.width,height:r.height,labelBottom:label.bottom,keyTop:keys.top,
-                    keyBottom:keys.bottom,triggerTop:trigger.top,feedbackTop:feedback.top,
-                    ok:r.height>0&&[label,keys,trigger,feedback].every(inside)&&label.bottom<=keys.top+1&&
-                        keys.bottom<=Math.min(trigger.top,feedback.top)+1&&trigger.right<=feedback.left+1&&r.bottom<=footer.top};
-            })};
-    })()`);
+    await ui('setAppConfig()'); assert.deepEqual(config.calrec.stopShortcut, { key: 'x', modifiers: ['control'] });
+    assert.equal(played.length, beforeRecord, 'recording must not execute shortcuts');
+
+    await ui("navigateBank({kind:'cue',bank:4})");
+    controller.select(36); await expect("document.querySelector('[data-cue=\"36\"]').classList.contains('is-active-cue')", 'long selected Cue');
+    const layout = await js(`(() => {const footer=document.querySelector('footer').getBoundingClientRect();return {
+        viewport:[innerWidth,innerHeight], footer:footer.top, tabs:[...document.querySelectorAll('.bank-tab')].map(t=>{const r=t.getBoundingClientRect();return {left:r.left,right:r.right,width:r.width,ok:r.right<=innerWidth&&t.scrollWidth<=t.clientWidth+1};}),
+        buttons:[...document.querySelectorAll('.btn-square')].map(b=>{const r=b.getBoundingClientRect(),l=b.querySelector('.cue-label').getBoundingClientRect(),
+            k=b.querySelector('.key-indicator').getBoundingClientRect(),s=b.querySelector('.cue-separator').getBoundingClientRect(),
+            t=b.querySelector('.cue-trigger').getBoundingClientRect(),f=b.querySelector('.cue-feedback').getBoundingClientRect();
+            const inside=x=>x.left>=r.left-1&&x.right<=r.right+1&&x.top>=r.top-1&&x.bottom<=r.bottom+1;
+            return {number:b.dataset.number,width:r.width,height:r.height,left:r.left,top:r.top,ok:[l,k,s,t,f].every(inside)&&l.bottom<=k.top+1&&k.bottom<=s.top+1&&t.bottom<=f.top+1&&r.bottom<footer.top};})};})()`);
     fs.writeFileSync(path.join(output, 'layout.json'), JSON.stringify(layout, null, 2));
-    assert.equal(layout.buttons.every(button => button.ok), true, `labels, shortcuts and signal indicators must fit: ${JSON.stringify(layout)}`);
-    assert.equal(await js("document.querySelector('[data-cue=\"1\"] .modifier-container').children.length"), 1);
-    assert.equal(await js("document.querySelector('[data-cue=\"1\"] .key-indicator').textContent"), 'Ctrl+Alt+Shift+Win+F24');
-    assert.equal(await js("(()=>{const pill=document.querySelector('[data-cue=\"1\"] .key-indicator');return pill.scrollWidth<=pill.clientWidth+1;})()"), true, 'long shortcuts must fit at default size');
-    assert.equal(await js("document.querySelector('[data-cue=\"3\"] .cue-trigger').textContent"), 'T: 20');
-    assert.equal(await js("document.querySelector('[data-cue=\"3\"] .cue-feedback').textContent"), 'F: 20');
-    assert.equal(await js("document.querySelector('[data-cue=\"3\"]').title.includes('MMMMMMMMMMMMMMM')"), true);
-    await js("document.getElementById('cue-config-container').classList.add('hidden');document.getElementById('notification').classList.add('hidden')");
+    assert.equal(layout.buttons.every(b => b.ok), true, JSON.stringify(layout));
+    assert.equal(layout.tabs.every(t => t.ok), true, JSON.stringify(layout));
+    assert.equal(new Set(layout.buttons.map(b => Math.round(b.left))).size, 3);
+    assert.equal(new Set(layout.buttons.map(b => Math.round(b.top))).size, 3);
+    assert.equal(await js("document.querySelector('[data-cue=\"36\"]').title.includes('A deliberately long cue label')"), true);
+    assert.equal(await js("document.querySelector('[data-cue=\"36\"] .cue-trigger').textContent"), 'Trigger from Mixer: 36');
+    assert.equal(await js("document.querySelector('[data-cue=\"36\"] .cue-feedback').textContent"), 'Feedback to Mixer: 36');
+    await ui("navigateBank({kind:'shotbox',bank:4})"); await capture('shotbox-bank');
+    assert.equal(await js("document.querySelector('[data-shotbox=\"36\"] .cue-feedback').textContent"), 'Feedback to Mixer: 80');
+    // A delayed manual-navigation response must not undo a newer mixer navigation.
+    const olderNavigation = controller.navigate({ kind: 'cue', bank: 2 });
+    const latestNavigation = controller.navigate({ kind: 'cue', bank: 3 }, 'calrec');
+    await expect("document.querySelector('.bank-tab[aria-selected=true]').id==='bank-cue-3'", 'newest navigation');
+    await ui(`receiveBankNavigation(${JSON.stringify(olderNavigation)})`);
+    assert.equal(await js("document.querySelector('.bank-tab[aria-selected=true]').id"), 'bank-cue-3');
+    assert.ok(latestNavigation.revision > olderNavigation.revision);
+    await ui("navigateBank({kind:'cue',bank:1})"); controller.select(2);
+    await expect("document.querySelector('[data-cue=\"2\"]').classList.contains('is-active-cue')", 'reference selection');
     await capture('main');
-    win.setContentSize(320,560);
-    await js("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))");
-    assert.equal(await js("document.documentElement.scrollWidth<=window.innerWidth"), true, 'compact palette must not overflow a narrow window');
-    await capture('narrow');
-    win.setContentSize(contentWidth,contentHeight);
-    await js("require('./js/config.js').showAppConfig()");
-    await js("document.getElementById('v-pills-general-tab').click()");
-    await expect("document.getElementById('v-pills-general').classList.contains('show')", 'General tab');
-    await capture('general');
-    await js("document.getElementById('v-pills-appearance-tab').click()");
-    await expect("document.getElementById('v-pills-appearance').classList.contains('show')", 'Appearance tab');
-    assert.equal(await js("document.querySelectorAll('#v-pills-appearance input,#v-pills-appearance select').length"), 2);
-    const savedColor = config.selectedCueBackground;
-    const savedLabelSize = config.cueLabelFontSize;
-    await js("document.getElementById('selected-cue-background').value='#286b5f';document.getElementById('cue-label-font-size').value='18';document.getElementById('cue-label-font-size').dispatchEvent(new Event('input'))");
-    assert.equal(config.selectedCueBackground,savedColor,'preview must not persist unsaved color changes');
-    assert.equal(await js("document.documentElement.style.getPropertyValue('--selected-cue-background')"), savedColor);
-    assert.equal(await js("document.getElementById('appearance-preview-button').style.getPropertyValue('--selected-cue-background')"),'#286b5f');
-    assert.equal(config.cueLabelFontSize,savedLabelSize,'label-size preview must not persist without Save');
-    assert.equal(await js("document.documentElement.style.getPropertyValue('--cue-label-font-size')"),savedLabelSize+'px');
-    assert.equal(await js("document.getElementById('appearance-preview-button').style.getPropertyValue('--cue-label-font-size')"),'18px');
-    await js("require('./js/config.js').closeAppConfig()");
-    await js("require('./js/config.js').showAppConfig()");
-    assert.equal(await js("document.getElementById('selected-cue-background').value"),savedColor);
-    assert.equal(await js("document.getElementById('cue-label-font-size').value"),String(savedLabelSize));
-    await js("document.getElementById('cue-label-font-size').value='9';require('./js/config.js').setAppConfig()");
-    assert.equal(config.cueLabelFontSize,savedLabelSize,'invalid label size must not be saved');
-    await js("document.getElementById('selected-cue-background').value='#286b5f';document.getElementById('cue-label-font-size').value='32';require('./js/config.js').setAppConfig()");
-    assert.equal(config.selectedCueBackground,'#286b5f');
-    assert.equal(config.cueLabelFontSize,32);
-    assert.equal(await js("(()=>{const b=document.querySelector('[data-cue=\"1\"]');return b.querySelector('.cue-label').getBoundingClientRect().bottom<=b.querySelector('.modifier-container').getBoundingClientRect().top+1;})()"),true,'largest allowed label must not overlap the shortcut');
-    await js("require('./js/config.js').showAppConfig()");
-    await js(`document.getElementById('selected-cue-background').value=${JSON.stringify(savedColor)};document.getElementById('cue-label-font-size').value=${JSON.stringify(String(savedLabelSize))};require('./js/config.js').setAppConfig()`);
-    await js("require('./js/config.js').showAppConfig()");
-    await js("document.getElementById('notification').classList.add('hidden')");
-    await capture('appearance');
-    await js("document.getElementById('v-pills-dom-tab').click()"); await capture('communications');
-    assert.deepEqual(errors, []);
-    const report = { passed: true, electron: process.versions.electron, node: process.versions.node,
-        nativeBindingsLoaded: true, rendererArchive, contentSize: [contentWidth, contentHeight], cueCount: 9, dropdownOptions: 21, playCalls: played,
-        settingsCombinations: combinations,
-        checks: ['remote selection', 'GPI feedback', 'one-shot Play/Stop', 'duplicate validation',
-            'unsaved cue editor preserved', 'unsaved communication settings preserved', 'version', 'native ABI',
-            'single-key capture', 'four-modifier capture', 'unsupported capture preserves binding',
-            'all eight global/shared/mode combinations', 'compact cue layout', 'two-digit signal badges', 'long shortcut pill',
-            'narrow window', 'two Appearance controls', 'color/label-size preview/cancel/save', 'label-size bounds', 'Stop shortcut capture'] };
+    await ui('showAppConfig()'); await js("document.getElementById('v-pills-general-tab').click()");
+    await expect("document.getElementById('v-pills-general').classList.contains('show')", 'General pane'); await capture('general');
+    await js("document.getElementById('v-pills-dom-tab').click()");
+    await expect("document.getElementById('v-pills-dom').classList.contains('show')", 'Communication pane');
+    assert.equal(await js("(()=>{const r=document.querySelector('footer').getBoundingClientRect();return !!document.elementFromPoint(r.left+10,r.top+10)?.closest('footer')})()"), true, 'footer must remain unobscured in Settings');
+    await capture('communications');
+    assert.equal(provider.inputs.get(74), true); assert.deepEqual(errors, []);
+    const report = { passed: true, version, electron: process.versions.electron, nativeBindingsLoaded: true, rendererArchive,
+        windowSize: [630,665], contentSize: [contentWidth,contentHeight], displayScale: screen.getPrimaryDisplay().scaleFactor,
+        bankCount: 8, totalButtons: 72, buttonsPerBank: 9, dropdownOptions: 81, settingsCombinations: combinations, playCalls: played,
+        checks: ['fixed window and 3x3 grid', 'all eight banks', 'fixed design without Appearance', 'independent Cue and Shotbox feedback',
+            'Shotbox mouse repeat', 'held mixer signals', 'hidden-bank Play and one-shot Stop', 'tab following and disabled default',
+            'unsaved editor and preferences preserved', 'deferred navigation Save/Cancel/disable', 'number 36 editor identity',
+            'cross-bank mapping validation', 'single-key and four-modifier capture', 'unsupported key preserves binding',
+            'all eight global/shared/mode combinations', 'long label and shortcut layout', 'GPI 80', 'foreign GPI untouched', 'dynamic version'] };
     fs.writeFileSync(path.join(output, 'report.json'), JSON.stringify(report, null, 2));
     console.log('ELECTRON UI SMOKE PASS', JSON.stringify(report));
 }).catch(error => { console.error(error.stack); process.exitCode = 1; }).finally(async () => {
-    await service?.shutdown();
-    await provider?.close();
-    win?.destroy();
-    app.exit(process.exitCode || 0);
+    await service?.shutdown(); await provider?.close(); win?.destroy(); app.exit(process.exitCode || 0);
 });
