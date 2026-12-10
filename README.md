@@ -6,7 +6,7 @@ Keystroker runs on the playout PC with four Cue banks and four Shotbox banks, ea
 
 Calrec Trigger and Feedback mappings offer None or 1–80. Feedback independently identifies the selected Cue and last-triggered Shotbox, so two assigned GPIs may remain ON together. Optional Stop on fader close applies only to the Play Trigger's falling edge. Global shortcuts bypass application focusing; the shared application setting applies to Cues, Shotboxes and Stop.
 
-The approved button design is fixed, with no Appearance settings. The window is 630 × 665 Windows logical pixels with resizing, maximizing and fullscreen disabled. General settings include optional tab following for external triggers, initially disabled. Changing tabs never selects or executes a button. See the [2.0.3 setup and remote acceptance checklist](docs/2.0.3-UI-and-Setup.md).
+The approved button design is fixed, with no Appearance settings. The window is 630 × 665 Windows logical pixels with resizing, maximizing and fullscreen disabled. General settings start with Mode, followed by global shortcuts, **Use Global Focus Application** and optional external-trigger tab following (initially disabled). Global Focus Application restores and focuses the common target before shortcuts, including when its window is minimized; it is disabled while global shortcuts bypass focusing. Changing tabs never selects or executes a button. See the [2.0.4 settings and setup guide](docs/2.0.4-Settings-and-Setup.md).
 
 Click a shortcut field and press a single key or a key with Ctrl, Alt, Shift and/or Win. Up to all four modifiers are supported. Application entries accept executable names from Task Manager (such as `vlc.exe`) and existing window-title matches.
 Cue data (`cue1`–`cue36`) and Shotbox data (`shotbox1`–`shotbox36`) share this structure. New slots have `keyTap: null` until configured:
@@ -54,6 +54,16 @@ navigate({ kind: 'cue' | 'shotbox', bank: 1 | 2 | 3 | 4 })
 
 
 ## Change-log:
+
+### 2.0.4
+
+- Added a separator beneath Configuration and placed Mode first in General, followed by a second separator, global shortcuts, Global Focus Application and tab following.
+- Renamed the common application option to Use Global Focus Application and explained restoration/focus of minimized windows. Added an explicit explanation when global shortcuts disable this option, retaining its saved preference.
+- Placed Calrec IP address, TCP port and Play Trigger in one row; retained the existing Stop controls and behavior.
+- Fixed checkbox check marks being hidden by generic input/background styling. Preserved select arrows and added actual control/label activation, dependency, Save/Cancel and focused-indicator regression checks.
+- Preserved 2.0.3 Cue/Shotbox, Calrec/USB, shortcut and feedback behavior; built only the verified current win-unpacked release.
+
+See [2.0.4 settings/setup](docs/2.0.4-Settings-and-Setup.md) and [verification results](docs/2.0.4-Verification.md).
 
 ### 2.0.3
 

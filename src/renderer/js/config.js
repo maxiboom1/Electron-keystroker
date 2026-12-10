@@ -322,6 +322,9 @@ function updateSettingsVisibility() {
     const globals = byId('allow-globals').checked, shared = byId('shared-app-enabled').checked;
     byId('shared-app-enabled').disabled = globals;
     byId('shared-app').disabled = globals || !shared;
+    byId('focus-disabled-note').hidden = !globals;
+    byId('shared-app-enabled').title = globals ? 'Turn off Allow global shortcuts to use application focusing.' :
+        'Restore and focus the same application before Cue, Shotbox and Stop shortcuts.';
     byId('stop-application-field').hidden = globals || shared;
     byId('stop-controls').hidden = !byId('stop-on-close').checked;
     const calrec = byId('mode-calrec').checked;

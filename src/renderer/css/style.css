@@ -4,8 +4,8 @@
 body { margin: 0; background: #282828; font-family: 'Segoe UI', Arial, sans-serif; overflow: hidden; }
 [hidden], .hidden { display: none !important; }
 .app-font-color { color: #d6d6d6; }
-.custom-input { background: #d4d4d4; color: #181818; border: 1px solid #91999f; border-radius: 3px; padding: 7px; }
-.custom-input:focus { background: #e5e5e5; color: #181818; border-color: #88a8be; box-shadow: 0 0 0 2px #365d7d55; }
+.custom-input:not([type="checkbox"]):not([type="radio"]) { background-color: #d4d4d4; color: #181818; border: 1px solid #91999f; border-radius: 3px; padding: 7px; }
+.custom-input:not([type="checkbox"]):not([type="radio"]):focus { background-color: #e5e5e5; color: #181818; border-color: #88a8be; box-shadow: 0 0 0 2px #365d7d55; }
 .custom-input:disabled { opacity: .65; }
 .shortcut-input { min-width: 0; text-overflow: ellipsis; }
 .shortcut-input[data-recording="true"] { outline: 2px solid #8dd49b; outline-offset: 1px; }
@@ -72,7 +72,7 @@ footer { position: fixed; bottom: 0; width: 100%; height: 28px; }
 
 #app-config-div { position: absolute; top: 28px; bottom: 28px; width: 100%; padding: 18px 16px; color: #d6d6d6; }
 #app-config-div > div { height: 100%; display: flex; flex-direction: column; }
-#config-header { text-align: center; font-size: 25px; margin: 0 0 20px; }
+#config-header { text-align: center; font-size: 25px; margin: 0 0 18px; padding-bottom: 14px; border-bottom: 1px solid #484a4e; }
 #app-config-div .main-content { flex: 1; min-height: 0; }
 #app-config-div .main-content > .col-9 { height: 100%; }
 #app-config-div .tab-content { height: 100%; overflow-y: auto; overflow-x: hidden; padding-right: 10px; }
@@ -82,13 +82,15 @@ footer { position: fixed; bottom: 0; width: 100%; height: 28px; }
 .app-config-btn { width: 120px; margin-left: 5px; }
 .settings-help-text { color: #c6c9cb; font-size: 14px; line-height: 1.45; margin-bottom: 12px; }
 .settings-section-title { color: #d9d9d9; font-size: 19px; margin-bottom: 14px; }
-.calrec-fields { display: grid; grid-template-columns: minmax(0,2fr) minmax(100px,1fr); gap: 12px; }
+.calrec-fields { display: grid; grid-template-columns: minmax(0,2fr) minmax(90px,1fr) minmax(115px,1fr); gap: 12px; }
 .calrec-status { color: #c9c9c9; font-size: 14px; overflow-wrap: anywhere; }
 .calrec-status[data-state="connected"] { color: #8dd49b; }
 .calrec-status[data-state="pending"] { color: #f5cd7c; }
 .calrec-status[data-state="warning"] { color: #ff9f9f; }
 .driver-download-section { margin-top: 24px; padding-top: 18px; border-top: 1px solid #484a4e; }
-.mode-fieldset { margin-top: 24px; }
+.mode-fieldset { margin: 0; }
+.settings-separator { border: 0; border-top: 1px solid #484a4e; opacity: 1; margin: 18px 0; }
+.focus-disabled-note { color: #e3bf7c; }
 .mode-toggle { display: flex; flex-wrap: wrap; gap: 8px; }
 .mode-option { display: flex; align-items: center; gap: 8px; color: #d9d9d9; border: 1px solid #686b70; border-radius: 3px; padding: 10px 12px; }
 .mode-option:has(input:checked) { background: #484a4e; }
