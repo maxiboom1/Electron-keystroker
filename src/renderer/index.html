@@ -189,44 +189,9 @@
                                 <div class="appearance-settings-grid">
                                     <div class="appearance-controls">
                                         <div class="mb-3">
-                                            <label class="form-label app-font-color" for="cue-label-font-size">Cue Label Font Size</label>
-                                            <select class="form-select custom-input appearance-control" id="cue-label-font-size">
-                                                <option value="small">Small</option>
-                                                <option value="mid">Mid</option>
-                                                <option value="big">Big</option>
-                                            </select>
+                                            <label class="form-label app-font-color" for="cue-label-font-size" title="Cue name size in CSS pixels. The application's 80% zoom also applies.">Label text size (px)</label>
+                                            <input type="number" class="form-control custom-input appearance-control" id="cue-label-font-size" min="10" max="32" step="1" value="16">
                                         </div>
-
-                                        <div class="mb-3">
-                                            <label class="form-label app-font-color" for="shortcut-label-font-size">Shortcut Label Font Size</label>
-                                            <select class="form-select custom-input appearance-control" id="shortcut-label-font-size">
-                                                <option value="small">Small</option>
-                                                <option value="mid">Mid</option>
-                                                <option value="big">Big</option>
-                                            </select>
-                                        </div>
-
-                                        <div class="mb-3">
-                                            <label class="form-label app-font-color" for="button-font-family">Button Font</label>
-                                            <select class="form-select custom-input appearance-control" id="button-font-family">
-                                                <option value="serif">Serif</option>
-                                                <option value="Calibri, Arial, sans-serif">Calibri</option>
-                                                <option value="Arial, sans-serif">Arial</option>
-                                                <option value="'Segoe UI', Arial, sans-serif">Segoe UI</option>
-                                                <option value="Tahoma, sans-serif">Tahoma</option>
-                                                <option value="Verdana, sans-serif">Verdana</option>
-                                                <option value="Georgia, serif">Georgia</option>
-                                            </select>
-                                        </div>
-
-                                        <div class="mb-3">
-                                            <label class="form-label app-font-color" for="button-font-weight">Button Font Weight</label>
-                                            <select class="form-select custom-input appearance-control" id="button-font-weight">
-                                                <option value="400">Regular</option>
-                                                <option value="700">Bold</option>
-                                            </select>
-                                        </div>
-
                                         <div class="mb-3">
                                             <label class="form-label app-font-color" for="selected-cue-background">Selected Button Background</label>
                                             <div class="selected-color-control">
@@ -239,13 +204,11 @@
                                     <div class="appearance-preview-panel">
                                         <label class="form-label app-font-color">Button Preview</label>
                                         <button type="button" class="btn btn-primary btn-square is-active-cue preview-button" id="appearance-preview-button">
-                                            <span class="cue-label">Preview Cue</span>
+                                            <span class="cue-label">My custom name</span>
                                             <div class="modifier-container">
                                                 <span class="key-indicator">A</span>
-                                                <span class="key-modifier key-indicator">alt</span>
-                                                <span class="key-modifier key-indicator">control</span>
                                             </div>
-                                            <div class="cue-signals mixer-only"><span class="cue-signal">Trigger: 1</span><span class="cue-signal">Feedback: 1</span></div>
+                                            <div class="cue-signals mixer-only"><span class="cue-signal cue-trigger" title="Mixer Trigger GPO 1">T: 1</span><span class="cue-signal cue-feedback" title="Feedback to Mixer GPI 1">F: 1</span></div>
                                         </button>
                                     </div>
                                 </div>

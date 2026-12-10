@@ -1,49 +1,12 @@
 const { ipcRenderer } = require('electron');
 const { showNotification } = require('./notifications.js');
-const { shortcutParts, formatShortcut } = require('../../services/shortcuts');
+const { formatShortcut } = require('../../services/shortcuts');
 const { attachShortcutRecorder } = require('./shortcutRecorder');
 const cueRecorder = attachShortcutRecorder(document.getElementById('key'), message => showNotification(message, true));
 const stopRecorder = attachShortcutRecorder(document.getElementById('stop-key'), message => showNotification(message, true));
 let savedConfig = null;
 
-const DEFAULT_DISPLAY_SETTINGS = {
-    cueLabelFontSize: "small",
-    shortcutLabelFontSize: "small",
-    selectedCueBackground: "#f59e0b",
-    buttonFontFamily: "serif",
-    buttonFontWeight: "400"
-};
-
-const DISPLAY_SIZE_VALUES = {
-    cueLabelFontSize: {
-        small: "20px",
-        mid: "24px",
-        big: "28px"
-    },
-    shortcutLabelFontSize: {
-        small: "14px",
-        mid: "16px",
-        big: "18px"
-    }
-};
-
-const BUTTON_FONT_FAMILIES = [
-    "serif",
-    "Calibri, Arial, sans-serif",
-    "Arial, sans-serif",
-    "'Segoe UI', Arial, sans-serif",
-    "Tahoma, sans-serif",
-    "Verdana, sans-serif",
-    "Georgia, serif"
-];
-
-const BUTTON_FONT_WEIGHTS = ["400", "700"];
-const BUTTON_FONT_WEIGHT_ALIASES = {
-    "200": "400",
-    "300": "400",
-    "600": "700",
-    "900": "700"
-};
+const DEFAULT_SELECTED_BACKGROUND = '#f59e0b';
 
 
 // ************** Onload config fetching and rendering ************** //
@@ -90,48 +53,24 @@ async function fetchAppConfig(renderOnlyConfig = false) {
 }
 
 function normalizeDisplaySettings(config) {
+    const size = Number(config.cueLabelFontSize);
     return {
-        cueLabelFontSize: getValidSize(config.cueLabelFontSize, DEFAULT_DISPLAY_SETTINGS.cueLabelFontSize),
-        shortcutLabelFontSize: getValidSize(config.shortcutLabelFontSize, DEFAULT_DISPLAY_SETTINGS.shortcutLabelFontSize),
-        selectedCueBackground: getValidColor(config.selectedCueBackground, DEFAULT_DISPLAY_SETTINGS.selectedCueBackground),
-        buttonFontFamily: getValidFontFamily(config.buttonFontFamily, DEFAULT_DISPLAY_SETTINGS.buttonFontFamily),
-        buttonFontWeight: getValidFontWeight(config.buttonFontWeight, DEFAULT_DISPLAY_SETTINGS.buttonFontWeight)
+        cueLabelFontSize: Number.isInteger(size) && size >= 10 && size <= 32 ? size : 16,
+        selectedCueBackground: /^#[0-9a-f]{6}$/i.test(config.selectedCueBackground || '') ?
+            config.selectedCueBackground : DEFAULT_SELECTED_BACKGROUND
     };
-}
-
-function getValidSize(value, fallback) {
-    return DISPLAY_SIZE_VALUES.cueLabelFontSize[value] ? value : fallback;
-}
-
-function getValidColor(value, fallback) {
-    return /^#[0-9a-f]{6}$/i.test(value || "") ? value : fallback;
-}
-
-function getValidFontFamily(value, fallback) {
-    return BUTTON_FONT_FAMILIES.includes(value) ? value : fallback;
-}
-
-function getValidFontWeight(value, fallback) {
-    const normalizedValue = BUTTON_FONT_WEIGHT_ALIASES[String(value)] || String(value);
-    return BUTTON_FONT_WEIGHTS.includes(normalizedValue) ? normalizedValue : fallback;
 }
 
 function renderDisplaySettings(settings) {
     document.getElementById('cue-label-font-size').value = settings.cueLabelFontSize;
-    document.getElementById('shortcut-label-font-size').value = settings.shortcutLabelFontSize;
     document.getElementById('selected-cue-background').value = settings.selectedCueBackground;
-    document.getElementById('button-font-family').value = settings.buttonFontFamily;
-    document.getElementById('button-font-weight').value = settings.buttonFontWeight;
     updateSelectedCueBackgroundValue(settings.selectedCueBackground);
     updateAppearancePreview(settings);
 }
 
 function applyDisplaySettings(settings) {
-    document.documentElement.style.setProperty('--cue-label-font-size', DISPLAY_SIZE_VALUES.cueLabelFontSize[settings.cueLabelFontSize]);
-    document.documentElement.style.setProperty('--shortcut-label-font-size', DISPLAY_SIZE_VALUES.shortcutLabelFontSize[settings.shortcutLabelFontSize]);
+    document.documentElement.style.setProperty('--cue-label-font-size', settings.cueLabelFontSize + 'px');
     document.documentElement.style.setProperty('--selected-cue-background', settings.selectedCueBackground);
-    document.documentElement.style.setProperty('--button-font-family', settings.buttonFontFamily);
-    document.documentElement.style.setProperty('--button-font-weight', settings.buttonFontWeight);
 }
 
 function updateSelectedCueBackgroundValue(color) {
@@ -140,11 +79,8 @@ function updateSelectedCueBackgroundValue(color) {
 
 function getDisplaySettingsFromControls() {
     return normalizeDisplaySettings({
-        cueLabelFontSize: document.getElementById('cue-label-font-size').value,
-        shortcutLabelFontSize: document.getElementById('shortcut-label-font-size').value,
-        selectedCueBackground: document.getElementById('selected-cue-background').value,
-        buttonFontFamily: document.getElementById('button-font-family').value,
-        buttonFontWeight: document.getElementById('button-font-weight').value
+        cueLabelFontSize: Number(document.getElementById('cue-label-font-size').value),
+        selectedCueBackground: document.getElementById('selected-cue-background').value
     });
 }
 
@@ -152,11 +88,8 @@ function updateAppearancePreview(settings = getDisplaySettingsFromControls()) {
     const previewButton = document.getElementById('appearance-preview-button');
     if (!previewButton) return;
 
-    previewButton.style.setProperty('--cue-label-font-size', DISPLAY_SIZE_VALUES.cueLabelFontSize[settings.cueLabelFontSize]);
-    previewButton.style.setProperty('--shortcut-label-font-size', DISPLAY_SIZE_VALUES.shortcutLabelFontSize[settings.shortcutLabelFontSize]);
+    previewButton.style.setProperty('--cue-label-font-size', settings.cueLabelFontSize + 'px');
     previewButton.style.setProperty('--selected-cue-background', settings.selectedCueBackground);
-    previewButton.style.setProperty('--button-font-family', settings.buttonFontFamily);
-    previewButton.style.setProperty('--button-font-weight', settings.buttonFontWeight);
 }
 
 function renderCues(cues) {
@@ -184,20 +117,22 @@ function renderCueButton(button, name, key, modifiers, isActive, cue = {}) {
     const modifierContainer = document.createElement('div');
     modifierContainer.className = 'modifier-container';
 
-    const parts = shortcutParts({ key, modifiers });
-    parts.forEach((part, index) => {
+    const shortcut = formatShortcut({ key, modifiers });
+    if (shortcut) {
         const element = document.createElement('span');
-        element.className = 'key-indicator' + (index < parts.length - 1 ? ' key-modifier' : '');
-        element.textContent = part;
+        element.className = 'key-indicator';
+        element.textContent = shortcut;
+        element.title = shortcut;
         modifierContainer.appendChild(element);
-    });
+    }
     const signals = document.createElement('div');
     signals.className = 'cue-signals mixer-only';
     for (const [label, value] of [['Trigger', cue.calrecGpo], ['Feedback', cue.feedbackGpi]]) {
         const element = document.createElement('span');
-        element.className = 'cue-signal';
-        element.textContent = `${label}: ${value ?? '—'}`;
-        element.title = label === 'Trigger' ? 'Assigned mixer GPO; selects this cue on activation.' : 'Assigned mixer GPI; held ON while this cue is selected.';
+        element.className = 'cue-signal ' + (label === 'Trigger' ? 'cue-trigger' : 'cue-feedback');
+        element.textContent = `${label === 'Trigger' ? 'T' : 'F'}: ${value ?? '—'}`;
+        element.title = label === 'Trigger' ? `Mixer Trigger GPO ${value ?? 'None'}; selects this cue on activation.` : `Feedback to Mixer GPI ${value ?? 'None'}; held ON while selected.`;
+        element.setAttribute('aria-label', `${label === 'Trigger' ? 'Mixer Trigger GPO' : 'Feedback to Mixer GPI'} ${value ?? 'None'}`);
         signals.appendChild(element);
     }
     button.replaceChildren(labelElement, modifierContainer, signals);
@@ -315,11 +250,8 @@ async function setAppConfig(){
         mode: document.getElementById('mode-calrec').checked ? 'calrec' : 'usb',
         sharedApplication: { enabled: document.getElementById('shared-app-enabled').checked,
             application: document.getElementById('shared-app').value.trim() },
-        cueLabelFontSize: document.getElementById('cue-label-font-size').value,
-        shortcutLabelFontSize: document.getElementById('shortcut-label-font-size').value,
         selectedCueBackground: document.getElementById('selected-cue-background').value,
-        buttonFontFamily: document.getElementById('button-font-family').value,
-        buttonFontWeight: document.getElementById('button-font-weight').value,
+        cueLabelFontSize: Number(document.getElementById('cue-label-font-size').value),
         calrec: {
             host: document.getElementById('calrec-host').value.trim(),
             port: Number(document.getElementById('calrec-port').value),
@@ -356,14 +288,15 @@ async function downloadControllerDriver() {
     }
 }
 
-document.getElementById('selected-cue-background').addEventListener('input', (event) => {
-    updateSelectedCueBackgroundValue(event.target.value);
-    updateAppearancePreview();
-});
-document.querySelectorAll('.appearance-control').forEach(control => {
-    control.addEventListener('change', () => updateAppearancePreview());
-    control.addEventListener('input', () => updateAppearancePreview());
-});
+function previewAppearanceSettings() {
+    const settings = getDisplaySettingsFromControls();
+    updateSelectedCueBackgroundValue(settings.selectedCueBackground);
+    updateAppearancePreview(settings);
+}
+for (const id of ['selected-cue-background', 'cue-label-font-size']) {
+    document.getElementById(id).addEventListener('input', previewAppearanceSettings);
+    document.getElementById(id).addEventListener('change', previewAppearanceSettings);
+}
 document.getElementById('download-controller-driver').addEventListener('click', downloadControllerDriver);
 
 document.querySelectorAll('.calrec-mapping').forEach(select => {

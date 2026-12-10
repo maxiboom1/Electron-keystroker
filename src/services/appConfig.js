@@ -5,8 +5,7 @@ const { isIPv4 } = require('net');
 const { normalizeShortcut } = require('./shortcuts');
 const CALREC_DEFAULTS = { host: '10.10.10.15', port: 62001, playGpo: null,
     stopOnFaderClose: false, stopShortcut: null, stopApplication: '' };
-const DISPLAY_DEFAULTS = { cueLabelFontSize: 'small', shortcutLabelFontSize: 'small',
-    selectedCueBackground: '#f59e0b', buttonFontFamily: 'serif', buttonFontWeight: '400' };
+const DISPLAY_DEFAULTS = { selectedCueBackground: '#f59e0b', cueLabelFontSize: 16 };
 
 function mapping(value, label) {
     if (value === null || value === undefined || value === '') return null;
@@ -92,6 +91,10 @@ class AppConfig {
     getSerialPort() { return this._serialPort; }
 
     setConfig(config, { persist = true } = {}) {
+        const cueLabelFontSize = Number(config.cueLabelFontSize ?? this.cueLabelFontSize);
+        if (!Number.isInteger(cueLabelFontSize) || cueLabelFontSize < 10 || cueLabelFontSize > 32) {
+            throw new Error('Label text size must be a whole number from 10 to 32 px.');
+        }
         const serialPort = String(config.serialPort ?? this._serialPort).trim();
         if (!serialPort) throw new Error('Choose a USB serial port.');
         const calrec = { ...this.calrec, ...(config.calrec || {}) };
@@ -130,7 +133,7 @@ class AppConfig {
             for (const key of Object.keys(DISPLAY_DEFAULTS)) this[key] = values[key] || DISPLAY_DEFAULTS[key];
             this.calrec = values.calrec;
         };
-        apply({ ...previous, ...config, serialPort, allowGlobals, mode, sharedApplication, calrec });
+        apply({ ...previous, ...config, serialPort, allowGlobals, mode, sharedApplication, calrec, cueLabelFontSize });
         try { if (persist) this.saveToFile(); } catch (error) { apply(previous); throw error; }
     }
 
@@ -147,6 +150,9 @@ class AppConfig {
             this.sharedApplication = { enabled: saved.sharedApplication?.enabled === true,
                 application: String(saved.sharedApplication?.application || '').trim() };
             for (const key of Object.keys(DISPLAY_DEFAULTS)) this[key] = saved[key] || DISPLAY_DEFAULTS[key];
+            const savedLabelSize = Number(saved.cueLabelFontSize);
+            this.cueLabelFontSize = Number.isInteger(savedLabelSize) && savedLabelSize >= 10 && savedLabelSize <= 32 ?
+                savedLabelSize : DISPLAY_DEFAULTS.cueLabelFontSize;
             let activeFound = false;
             for (let i = 1; i <= 9; i++) {
                 const cue = saved.cues?.[`cue${i}`];

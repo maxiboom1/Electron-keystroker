@@ -24,11 +24,16 @@ test('1.2 configuration migrates without losing selection, COM port, appearance 
     const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'keystroker-config-'));
     const file = path.join(folder, 'config.json');
     const old = { _serialPort: 'COM8', allowGlobals: true, selectedCueBackground: '#123456', buttonFontFamily: 'Calibri, Arial, sans-serif',
+        cueLabelFontSize: 'big', shortcutLabelFontSize: 'big', buttonFontWeight: '700',
         cues: { cue3: { active: true, name: 'Clip Three', app: '', keyTap: { key: 'f3', modifiers: ['shift'] } } }, configFilePath: 'old-location' };
     fs.writeFileSync(file, JSON.stringify(old));
     const config = new AppConfig(); config.setConfigFilePath(file);
     assert.equal(config.getSerialPort(), 'COM8');
     assert.equal(config.selectedCueBackground, '#123456');
+    assert.equal(config.cueLabelFontSize, 16, 'legacy named sizes start at the smaller default');
+    for (const retired of ['shortcutLabelFontSize', 'buttonFontFamily', 'buttonFontWeight']) {
+        assert.equal(Object.hasOwn(config.getConfig(), retired), false, 'retired typography must not override the fixed style');
+    }
     assert.equal(config.getActiveCue().name, 'Clip Three');
     assert.deepEqual(config.getActiveCue().keyTap, old.cues.cue3.keyTap);
     assert.equal(config.mode, 'usb');
@@ -37,10 +42,16 @@ test('1.2 configuration migrates without losing selection, COM port, appearance 
         stopOnFaderClose: false, stopShortcut: null, stopApplication: '' });
     assert.equal(config.configFilePath, file);
     assert.ok(Object.values(config.cues).every(c => c.calrecGpo === null && c.feedbackGpi === null));
+    config.setConfig({ cueLabelFontSize: 18 });
+    assert.throws(() => config.setConfig({ cueLabelFontSize: 9 }), /10 to 32/);
+    assert.throws(() => config.setConfig({ cueLabelFontSize: 33 }), /10 to 32/);
     config.setCueToActive(4);
     const reloaded = new AppConfig(); reloaded.setConfigFilePath(file);
     assert.equal(reloaded.getCueByNumber(4).active, true);
     assert.equal(reloaded.getCueByNumber(3).name, 'Clip Three');
+    assert.equal(reloaded.selectedCueBackground, '#123456');
+    assert.equal(reloaded.cueLabelFontSize, 18);
+    assert.equal(Object.hasOwn(JSON.parse(fs.readFileSync(file, 'utf8')), 'buttonFontFamily'), false);
 });
 
 test('mappings validate conflicts and can be cleared; endpoint validation is transactional', () => {

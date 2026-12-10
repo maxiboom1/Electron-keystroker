@@ -162,16 +162,69 @@ app.whenReady().then(async () => {
     assert.deepEqual(config.calrec.stopShortcut, { key: 'x', modifiers: ['control'] });
     await js("require('./js/config.js').showCueConfig(1)");
     await js("document.getElementById('notification').classList.add('hidden')");
+    await controller.updateCue({ ...config.getCueByNumber(3), name: 'MMMMMMMMMMMMMMM', calrecGpo: 20, feedbackGpi: 20 }, 3);
     await capture('cue-editor');
-    const layout = await js(`(() => { const footer=document.querySelector('footer').getBoundingClientRect();return {mode:document.documentElement.dataset.mode,settings:document.getElementById('app-config-div').className,main:document.getElementById('app-main-div').className,footer:footer.top,buttons:[...document.querySelectorAll('.button-palette .btn-square')].map(button=>{const r=button.getBoundingClientRect(),label=button.querySelector('.cue-label').getBoundingClientRect(),keys=button.querySelector('.modifier-container').getBoundingClientRect(),signals=button.querySelector('.cue-signals').getBoundingClientRect();return {number:button.dataset.cue,bottom:r.bottom,labelBottom:label.bottom,keyTop:keys.top,keyBottom:keys.bottom,signalTop:signals.top,signalBottom:signals.bottom,ok:r.height>0&&label.bottom<=keys.top+1&&keys.bottom<=signals.top+1&&signals.bottom<=r.bottom&&r.bottom<=footer.top};})};})()`);
+    const layout = await js(`(() => {
+        const footer=document.querySelector('footer').getBoundingClientRect();
+        return {mode:document.documentElement.dataset.mode,footer:footer.top,
+            buttons:[...document.querySelectorAll('.button-palette .btn-square')].map(button=>{
+                const r=button.getBoundingClientRect(),label=button.querySelector('.cue-label').getBoundingClientRect(),
+                    keys=button.querySelector('.modifier-container').getBoundingClientRect(),
+                    trigger=button.querySelector('.cue-trigger').getBoundingClientRect(),
+                    feedback=button.querySelector('.cue-feedback').getBoundingClientRect();
+                const inside=item=>item.left>=r.left-1&&item.right<=r.right+1&&item.top>=r.top-1&&item.bottom<=r.bottom+1;
+                return {number:button.dataset.cue,width:r.width,height:r.height,labelBottom:label.bottom,keyTop:keys.top,
+                    keyBottom:keys.bottom,triggerTop:trigger.top,feedbackTop:feedback.top,
+                    ok:r.height>0&&[label,keys,trigger,feedback].every(inside)&&label.bottom<=keys.top+1&&
+                        keys.bottom<=Math.min(trigger.top,feedback.top)+1&&trigger.right<=feedback.left+1&&r.bottom<=footer.top};
+            })};
+    })()`);
     fs.writeFileSync(path.join(output, 'layout.json'), JSON.stringify(layout, null, 2));
     assert.equal(layout.buttons.every(button => button.ok), true, `labels, shortcuts and signal indicators must fit: ${JSON.stringify(layout)}`);
+    assert.equal(await js("document.querySelector('[data-cue=\"1\"] .modifier-container').children.length"), 1);
+    assert.equal(await js("document.querySelector('[data-cue=\"1\"] .key-indicator').textContent"), 'Ctrl+Alt+Shift+Win+F24');
+    assert.equal(await js("(()=>{const pill=document.querySelector('[data-cue=\"1\"] .key-indicator');return pill.scrollWidth<=pill.clientWidth+1;})()"), true, 'long shortcuts must fit at default size');
+    assert.equal(await js("document.querySelector('[data-cue=\"3\"] .cue-trigger').textContent"), 'T: 20');
+    assert.equal(await js("document.querySelector('[data-cue=\"3\"] .cue-feedback').textContent"), 'F: 20');
+    assert.equal(await js("document.querySelector('[data-cue=\"3\"]').title.includes('MMMMMMMMMMMMMMM')"), true);
     await js("document.getElementById('cue-config-container').classList.add('hidden');document.getElementById('notification').classList.add('hidden')");
     await capture('main');
+    win.setContentSize(320,560);
+    await js("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))");
+    assert.equal(await js("document.documentElement.scrollWidth<=window.innerWidth"), true, 'compact palette must not overflow a narrow window');
+    await capture('narrow');
+    win.setContentSize(contentWidth,contentHeight);
     await js("require('./js/config.js').showAppConfig()");
     await js("document.getElementById('v-pills-general-tab').click()");
     await expect("document.getElementById('v-pills-general').classList.contains('show')", 'General tab');
     await capture('general');
+    await js("document.getElementById('v-pills-appearance-tab').click()");
+    await expect("document.getElementById('v-pills-appearance').classList.contains('show')", 'Appearance tab');
+    assert.equal(await js("document.querySelectorAll('#v-pills-appearance input,#v-pills-appearance select').length"), 2);
+    const savedColor = config.selectedCueBackground;
+    const savedLabelSize = config.cueLabelFontSize;
+    await js("document.getElementById('selected-cue-background').value='#286b5f';document.getElementById('cue-label-font-size').value='18';document.getElementById('cue-label-font-size').dispatchEvent(new Event('input'))");
+    assert.equal(config.selectedCueBackground,savedColor,'preview must not persist unsaved color changes');
+    assert.equal(await js("document.documentElement.style.getPropertyValue('--selected-cue-background')"), savedColor);
+    assert.equal(await js("document.getElementById('appearance-preview-button').style.getPropertyValue('--selected-cue-background')"),'#286b5f');
+    assert.equal(config.cueLabelFontSize,savedLabelSize,'label-size preview must not persist without Save');
+    assert.equal(await js("document.documentElement.style.getPropertyValue('--cue-label-font-size')"),savedLabelSize+'px');
+    assert.equal(await js("document.getElementById('appearance-preview-button').style.getPropertyValue('--cue-label-font-size')"),'18px');
+    await js("require('./js/config.js').closeAppConfig()");
+    await js("require('./js/config.js').showAppConfig()");
+    assert.equal(await js("document.getElementById('selected-cue-background').value"),savedColor);
+    assert.equal(await js("document.getElementById('cue-label-font-size').value"),String(savedLabelSize));
+    await js("document.getElementById('cue-label-font-size').value='9';require('./js/config.js').setAppConfig()");
+    assert.equal(config.cueLabelFontSize,savedLabelSize,'invalid label size must not be saved');
+    await js("document.getElementById('selected-cue-background').value='#286b5f';document.getElementById('cue-label-font-size').value='32';require('./js/config.js').setAppConfig()");
+    assert.equal(config.selectedCueBackground,'#286b5f');
+    assert.equal(config.cueLabelFontSize,32);
+    assert.equal(await js("(()=>{const b=document.querySelector('[data-cue=\"1\"]');return b.querySelector('.cue-label').getBoundingClientRect().bottom<=b.querySelector('.modifier-container').getBoundingClientRect().top+1;})()"),true,'largest allowed label must not overlap the shortcut');
+    await js("require('./js/config.js').showAppConfig()");
+    await js(`document.getElementById('selected-cue-background').value=${JSON.stringify(savedColor)};document.getElementById('cue-label-font-size').value=${JSON.stringify(String(savedLabelSize))};require('./js/config.js').setAppConfig()`);
+    await js("require('./js/config.js').showAppConfig()");
+    await js("document.getElementById('notification').classList.add('hidden')");
+    await capture('appearance');
     await js("document.getElementById('v-pills-dom-tab').click()"); await capture('communications');
     assert.deepEqual(errors, []);
     const report = { passed: true, electron: process.versions.electron, node: process.versions.node,
@@ -180,7 +233,8 @@ app.whenReady().then(async () => {
         checks: ['remote selection', 'GPI feedback', 'one-shot Play/Stop', 'duplicate validation',
             'unsaved cue editor preserved', 'unsaved communication settings preserved', 'version', 'native ABI',
             'single-key capture', 'four-modifier capture', 'unsupported capture preserves binding',
-            'all eight global/shared/mode combinations', 'cue indicator layout', 'Stop shortcut capture'] };
+            'all eight global/shared/mode combinations', 'compact cue layout', 'two-digit signal badges', 'long shortcut pill',
+            'narrow window', 'two Appearance controls', 'color/label-size preview/cancel/save', 'label-size bounds', 'Stop shortcut capture'] };
     fs.writeFileSync(path.join(output, 'report.json'), JSON.stringify(report, null, 2));
     console.log('ELECTRON UI SMOKE PASS', JSON.stringify(report));
 }).catch(error => { console.error(error.stack); process.exitCode = 1; }).finally(async () => {

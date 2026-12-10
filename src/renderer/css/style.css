@@ -1,15 +1,9 @@
 /* **************************** General page styles   **************************** */
 
 :root {
-    --cue-label-font-size: 20px;
-    --shortcut-label-font-size: 14px;
+    --cue-label-font-size: 16px;
     --selected-cue-background: #f59e0b;
-    --button-font-family: serif;
-    --button-font-weight: 400;
-    --signal-font-size: 14px;
-    --signal-background: #565656;
-    --signal-text: #ffffff;
-    --signal-inset: 12px;
+    --cue-font-family: 'Segoe UI', Arial, sans-serif;
 }
 
 body{
@@ -83,62 +77,81 @@ footer {
 /* **************************** Main buttons container  **************************** */
 
 .button-palette {
-    display: flex;
-    flex-wrap: wrap; /* Allow wrapping of buttons */
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 207px));
+    gap: 16px;
     justify-content: center; /* Center the buttons */
-    margin-top: 20px; /* Add some space above the button palette */
-    margin-bottom: 35px;
+    margin: 20px 0 35px;
+}
+
+.button-palette > div {
+    width: auto;
+    max-width: none;
+    padding: 0;
+    margin: 0;
+    display: flex;
+    justify-content: center;
 }
 
 .btn-square {
+    --bs-btn-bg: #0d6efd;
+    --bs-btn-hover-bg: #0d6efd;
+    --bs-btn-active-bg: #0d6efd;
+    --bs-btn-border-color: #0d6efd;
+    --bs-btn-hover-border-color: #0d6efd;
+    --bs-btn-active-border-color: #0d6efd;
     position: relative;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 100%; /* Make buttons fill the column width */
-    height: 150px; /* Set a fixed height for buttons */
-    margin-bottom: 5px; /* Space between rows of buttons */
+    display: block;
+    width: 207px;
+    max-width: 100%;
+    height: 100px;
+    margin: 0;
     padding: 0;
-    border: 3px solid transparent;
-    border-radius: 5px;
+    background: #0d6efd;
+    border: 1px solid #0d6efd;
+    border-radius: 8px;
     overflow: hidden;
+    font-family: var(--cue-font-family);
     transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
 .btn-square .cue-label {
     position: absolute;
-    top: 50%;
-    right: 18px;
-    left: 18px;
-    transform: translateY(-50%);
+    top: 33%;
+    left: 50%;
+    transform: translate(-50%, -50%);
     display: block;
-    width: auto;
-    margin-left: 0;
-    color: #ffffff;
-    font-family: var(--button-font-family);
+    width: 90%;
+    margin: 0;
+    color: #e6e6e6;
+    font-family: var(--cue-font-family);
     font-size: var(--cue-label-font-size);
-    font-weight: var(--button-font-weight);
+    font-weight: 500;
     line-height: 1.2;
     text-align: center;
-    overflow-wrap: anywhere;
+    letter-spacing: 0;
+    border-radius: 24px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .modifier-container {
     position: absolute;
-    right: 12px;
-    bottom: 12px;
-    left: 12px;
+    top: 64%;
+    left: 50%;
+    transform: translate(-50%, -50%);
     display: flex;
     align-items: center;
     justify-content: center;
-    flex-wrap: wrap;
-    gap: 3px;
-    min-height: 24px;
+    max-width: 90%;
+    min-width: 0;
+    margin: 0;
 }
 
-.btn-primary:hover {
-    background-color: #007bff; /* Change to a lighter blue on hover */
-    border-color: #007bff; /* Match border color */
+.btn-square:hover {
+    background-color: #0d6efd;
+    border-color: #0d6efd;
 }
 
 .btn-square.is-active-cue,
@@ -147,28 +160,30 @@ footer {
     --bs-btn-bg: var(--selected-cue-background);
     --bs-btn-hover-bg: var(--selected-cue-background);
     --bs-btn-active-bg: var(--selected-cue-background);
-    --bs-btn-border-color: red;
-    --bs-btn-hover-border-color: red;
-    --bs-btn-active-border-color: red;
+    --bs-btn-border-color: #f59e0b;
+    --bs-btn-hover-border-color: #f59e0b;
+    --bs-btn-active-border-color: #f59e0b;
     background: var(--selected-cue-background) !important;
-    border-color: red !important;
-    box-shadow: 0 0 0 2px rgba(255, 0, 0, 0.22);
+    border-color: #f59e0b !important;
+    box-shadow: 0 0 12px rgba(255, 0, 0, 0.41);
 }
 
 .key-indicator{
-    background-color: #565656;
-    color: rgb(255, 255, 255);
-    margin-left: 0;
-    padding: 2px 4px;
-    border-radius: 1px;
-    font-family: var(--button-font-family);
-    font-size: var(--shortcut-label-font-size);
-    font-weight: var(--button-font-weight);
-    line-height: 1;
-}
-
-.key-modifier{
-    background-color: rgb(80 133 86);
+    display: block;
+    min-width: 0;
+    max-width: 100%;
+    background-color: #525f56;
+    color: #ffffff;
+    margin: 0;
+    padding: 3px 14px;
+    border-radius: 3px;
+    font-family: var(--cue-font-family);
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 1.15;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 /* **************************** Cue edit container   **************************** */
@@ -330,7 +345,7 @@ footer {
 
 .appearance-settings-grid {
     display: grid;
-    grid-template-columns: minmax(260px, 1fr) minmax(260px, 360px);
+    grid-template-columns: minmax(180px, 1fr) 207px;
     gap: 24px;
     align-items: start;
 }
@@ -340,12 +355,12 @@ footer {
 }
 
 .preview-button {
-    max-width: 340px;
+    max-width: 207px;
     margin-bottom: 0;
     pointer-events: none;
 }
 
-@media (max-width: 900px) {
+@media (max-width: 600px) {
     .appearance-settings-grid {
         grid-template-columns: 1fr;
     }
@@ -385,7 +400,6 @@ footer {
 
 /* Keep the nine-cue palette and editor usable at the default window size. */
 #app-main-div { max-width: 100%; padding: 0 24px 42px; }
-.button-palette > div { flex: 0 0 33.333333%; max-width: 33.333333%; }
 #cue-config-container { display: grid; grid-template-columns: minmax(0,26fr) minmax(0,26fr) minmax(0,24fr) minmax(0,12fr) minmax(0,12fr); gap: 12px; padding: 16px 20px; margin-left: 0; margin-right: 0; }
 #cue-config-container.hidden { display: none; }
 #cue-config-container > div { width: auto; margin-top: 0; padding: 0; }
@@ -395,17 +409,14 @@ footer {
 #cue-config-container > h4, #cue-config-container > p, #cue-config-container > button { grid-column: 1 / -1; margin-top: 0; }
 #cue-config-container > p { margin-bottom: 0; padding: 0; }
 @media (max-width: 520px) {
-    .button-palette > div { flex-basis: 50%; max-width: 50%; }
+    .button-palette { grid-template-columns: repeat(2,minmax(0,207px)); }
 }
 [hidden] { display: none !important; }
 html[data-mode="usb"] .mixer-only { display: none !important; }
-.cue-signals { position: absolute; left: var(--signal-inset); right: var(--signal-inset); bottom: var(--signal-inset); display: flex; justify-content: space-between; gap: 6px; }
-.cue-signal { margin: 0; padding: 2px 4px; border-radius: 1px; font-family: var(--button-font-family); font-weight: var(--button-font-weight); font-size: var(--signal-font-size); line-height: 1.15; white-space: nowrap; color: var(--signal-text); background: var(--signal-background); }
-html[data-mode="calrec"] .btn-square { display: grid; grid-template-rows: minmax(0,1fr) auto auto; align-items: stretch; justify-content: stretch; gap: 8px; padding: var(--signal-inset); }
-html[data-mode="calrec"] .btn-square .modifier-container { position: static; min-height: 20px; }
-html[data-mode="calrec"] .btn-square .cue-signals { position: static; }
-html[data-mode="calrec"] .btn-square .cue-label { position: static; min-height: 0; transform: none; display: flex; align-items: center; justify-content: center; overflow: hidden; }
-.modifier-container { margin: 0; }
+.cue-signals { position: absolute; inset: 0; margin: 0; }
+.cue-signal { position: absolute; top: 89%; transform: translateY(-50%); margin: 0; padding: 2px 10px; border-radius: 3px; font-family: var(--cue-font-family); font-weight: 500; font-size: 11px; line-height: 1.15; white-space: nowrap; color: #e6e6e6; background: #525f56; opacity: 0.7; }
+.cue-trigger { left: 5%; }
+.cue-feedback { right: 5%; }
 .shortcut-input { min-width: 0; text-overflow: ellipsis; }
 .shortcut-input[data-recording="true"] { outline: 2px solid #8dd49b; outline-offset: 1px; }
 .custom-input:disabled { opacity: 0.65; }
@@ -416,4 +427,7 @@ html[data-mode="calrec"] .btn-square .cue-label { position: static; min-height: 
 .calrec-settings-section { margin-top: 0; padding-top: 0; border-top: 0; }
 @media (max-width: 700px) {
     #cue-config-container, #cue-config-container.no-application, #cue-config-container.usb-mode { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+@media (max-width: 380px) {
+    .button-palette { grid-template-columns: minmax(0,207px); }
 }

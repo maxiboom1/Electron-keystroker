@@ -32,18 +32,29 @@ try {
     const unpacked = withinWorkspace(path.join(staging, 'win-unpacked'));
     run(path.join(__dirname, 'run-packaged-smoke.cjs'), [path.join(unpacked, 'Keystroker.exe')]);
     run(path.join(__dirname, 'run-ui-smoke.cjs'), [path.join(unpacked, 'resources', 'app.asar')]);
-    const hadDist = fs.existsSync(dist);
-    if (hadDist) fs.renameSync(withinWorkspace(dist), withinWorkspace(retired));
+    fs.mkdirSync(withinWorkspace(dist), { recursive: true });
+    fs.mkdirSync(withinWorkspace(retired), { recursive: true });
+    const moved = [];
+    let installed = false;
     try {
-        fs.mkdirSync(dist, { recursive: true });
+        // Keep dist itself in place: Windows directory watchers can lock its name
+        // even when no application is running. Move only the previous contents.
+        for (const name of fs.readdirSync(dist)) {
+            const source = withinWorkspace(path.join(dist, name));
+            const backup = withinWorkspace(path.join(retired, name));
+            fs.renameSync(source, backup);
+            moved.push({ source, backup });
+        }
         const destination = withinWorkspace(path.join(dist, 'win-unpacked'));
         fs.renameSync(withinWorkspace(unpacked), destination);
+        installed = true;
     } catch (error) {
-        fs.rmSync(withinWorkspace(dist), { recursive: true, force: true });
-        if (hadDist) fs.renameSync(withinWorkspace(retired), withinWorkspace(dist));
+        if (installed) fs.rmSync(withinWorkspace(path.join(dist, 'win-unpacked')), { recursive: true, force: true });
+        for (const entry of moved.reverse()) fs.renameSync(withinWorkspace(entry.backup), withinWorkspace(entry.source));
+        fs.rmSync(withinWorkspace(retired), { recursive: true, force: true });
         throw error;
     }
-    if (hadDist) fs.rmSync(withinWorkspace(retired), { recursive: true, force: true });
+    fs.rmSync(withinWorkspace(retired), { recursive: true, force: true });
     fs.rmSync(withinWorkspace(staging), { recursive: true, force: true });
     console.log(`Keystroker ${version} ready: ${path.join(dist, 'win-unpacked', 'Keystroker.exe')}`);
 } catch (error) { console.error(error.message); process.exitCode = 1; }

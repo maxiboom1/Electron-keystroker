@@ -8,3 +8,4 @@
 - Build installers, standalone/self-extracting EXEs, ZIP packages or other distributions only when the user specifically requests them. Do not run a default installer-producing electron-builder command.
 - Test all global-shortcut/shared-application combinations, single-key and modifier shortcuts, USB/Ember+ switching and existing communication behavior when these areas change.
 - Keep incoming mixer Trigger (GPO) and outgoing Feedback (GPI) terminology clear. Mode is authoritative; only its communication service may run. Feedback failures must not block selection or shortcut execution.
+- Cue buttons use the user-approved Clean style from 2.0.2. Appearance exposes only selected-button background and label text size (default 16px). Keep font family/weight, geometry, single shortcut pills and T:/F: badges fixed unless the user requests another style change.

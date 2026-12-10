@@ -1,6 +1,6 @@
 {
   "name": "serial-keystroker",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "keystroker",
   "main": "src/main/main.js",
   "productName": "Keystroker",

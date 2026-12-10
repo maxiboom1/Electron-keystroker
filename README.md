@@ -48,6 +48,18 @@ async modifyCue(cue, number)
 
 ## Change-log:
 
+### 2.0.2
+
+- Applied the user-approved Clean cue style: 207 × 100 CSS-pixel buttons, Segoe UI labels, one shortcut pill, compact T:/F: badges and a soft red selection glow.
+- Fixed font family/weight, badge styling, geometry and positions. Appearance contains Selected Button Background and Label Text Size with a live preview; the smaller label default is 16px.
+- Preserved saved selected-button colors while retiring the former font, weight and shortcut-size settings. Label size is adjustable from 10–32px. Cue mappings, shortcuts, selected state and communication behavior are retained.
+- Kept the nine-button palette responsive, with full text available in tooltips when a label or shortcut needs ellipsis.
+- Built and verified Windows unpacked output only; dist retains only the current version.
+
+See [2.0.2 setup and fixed button style](docs/2.0.2-UI-and-Setup.md).
+
+See [2.0.2 verification results](docs/2.0.2-Verification.md).
+
 ### 2.0.1
 
 - Added single-field shortcut recording, including single keys and combinations with up to four modifiers.
